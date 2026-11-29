@@ -1,0 +1,72 @@
+cmake_minimum_required(VERSION 3.24)
+project(EngineCross LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# O executável e a DLL da SDL3 saem no mesmo diretório.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+include(FetchContent)
+
+set(SDL_SHARED ON)
+set(SDL_STATIC OFF)
+set(SDL_TEST_LIBRARY OFF)
+set(GLM_BUILD_LIBRARY OFF)
+
+FetchContent_Declare(SDL3
+    GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+    GIT_TAG release-3.4.20
+    GIT_SHALLOW TRUE
+)
+FetchContent_Declare(glm
+    GIT_REPOSITORY https://github.com/g-truc/glm.git
+    GIT_TAG 1.0.3
+    GIT_SHALLOW TRUE
+)
+FetchContent_Declare(imgui
+    GIT_REPOSITORY https://github.com/ocornut/imgui.git
+    GIT_TAG v1.92.8-docking
+    GIT_SHALLOW TRUE
+)
+FetchContent_Declare(imguizmo
+    GIT_REPOSITORY https://github.com/CedricGuillemet/ImGuizmo.git
+    GIT_TAG 1.10
+    GIT_SHALLOW TRUE
+    SOURCE_SUBDIR src
+)
+FetchContent_MakeAvailable(SDL3 glm imgui imguizmo)
+
+if(MINGW)
+    # O windres divide caminhos de inclusão com espaços. O recurso da SDL3
+    # usa apenas winresrc.h, fornecido pelo MinGW.
+    get_target_property(sdl_include_directories SDL3-shared INCLUDE_DIRECTORIES)
+    set_property(TARGET SDL3-shared PROPERTY INCLUDE_DIRECTORIES
+        "$<$<NOT:$<COMPILE_LANGUAGE:RC>>:${sdl_include_directories}>")
+    get_target_property(sdl_header_directories SDL3_Headers INTERFACE_INCLUDE_DIRECTORIES)
+    set_property(TARGET SDL3_Headers PROPERTY INTERFACE_INCLUDE_DIRECTORIES
+        "$<$<NOT:$<COMPILE_LANGUAGE:RC>>:${sdl_header_directories}>")
+endif()
+
+add_library(imgui STATIC
+    "${imgui_SOURCE_DIR}/imgui.cpp"
+    "${imgui_SOURCE_DIR}/imgui_draw.cpp"
+    "${imgui_SOURCE_DIR}/imgui_tables.cpp"
+    "${imgui_SOURCE_DIR}/imgui_widgets.cpp"
+    "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp"
+    "${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp"
+)
+target_include_directories(imgui PUBLIC "${imgui_SOURCE_DIR}")
+target_link_libraries(imgui PRIVATE SDL3::SDL3 ${CMAKE_DL_LIBS})
+
+# Compila o gizmo 3D com a mesma versão do ImGui.
+add_library(imguizmo STATIC "${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp")
+target_include_directories(imguizmo PUBLIC "${imguizmo_SOURCE_DIR}/src")
+target_link_libraries(imguizmo PUBLIC imgui)
+
+add_library(glad STATIC third_party/glad/src/gl.c)
+target_include_directories(glad PUBLIC third_party/glad/include)
+
+add_executable(EngineCross src/main.cpp)
+target_link_libraries(EngineCross PRIVATE SDL3::SDL3 glm::glm imguizmo glad)
