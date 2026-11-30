@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
 #include <type_traits>
@@ -65,13 +66,14 @@ bool initializeOpenGl()
 }
 
 int runFrameLoop(SDL_Window* window, Editor& editor, Scene& scene, Clock::time_point startupTime,
-    bool benchmarkMode)
+    bool benchmarkMode, const char* skinningPath)
 {
     const SDL_WindowID windowId = SDL_GetWindowID(window);
     bool waitForEvents = false;
     bool firstFramePresented = false;
     auto previousUpdate = Clock::now();
     Benchmark benchmark;
+    const auto initialDocument = scene.documentRevision();
 
     for (;;)
     {
@@ -138,6 +140,12 @@ int runFrameLoop(SDL_Window* window, Editor& editor, Scene& scene, Clock::time_p
 
         // Desenho.
         const EditorFrame frame = editor.draw(scene, pixelWidth, pixelHeight, deltaSeconds);
+        if (skinningPath && (scene.documentRevision() != initialDocument || !scene.animation()->playing() ||
+                scene.animation()->selected() != 0 || !scene.animation()->looping))
+        {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Benchmark interrompido: o GLB precisa reproduzir o primeiro clipe em repetição");
+            return 1;
+        }
         const bool sceneDrawn = frame.viewportWidth > 0;
         if (benchmarkMode && frame.renderTargetFailed)
         {
@@ -164,7 +172,8 @@ int runFrameLoop(SDL_Window* window, Editor& editor, Scene& scene, Clock::time_p
         }
         if (benchmarkMode && sceneDrawn)
         {
-            const auto result = benchmark.recordFrame(presentationTime, frame.viewportWidth, frame.viewportHeight);
+            const auto result = benchmark.recordFrame(presentationTime, frame.viewportWidth, frame.viewportHeight,
+                frame.skinningMs, skinningPath);
             if (result != Benchmark::Result::Running)
             {
                 return result == Benchmark::Result::Passed ? 0 : 1;
@@ -177,11 +186,14 @@ int runFrameLoop(SDL_Window* window, Editor& editor, Scene& scene, Clock::time_p
 int main(int argc, char** argv)
 {
     const auto startupTime = Clock::now();
-    const bool benchmarkMode = argc == 2 && SDL_strcmp(argv[1], "--benchmark") == 0;
+    const bool scalarBenchmark = argc == 4 && SDL_strcmp(argv[3], "--scalar") == 0;
+    const bool glbBenchmark = (argc == 3 || scalarBenchmark) && SDL_strcmp(argv[1], "--benchmark-glb") == 0;
+    const bool benchmarkMode = glbBenchmark || (argc == 2 && SDL_strcmp(argv[1], "--benchmark") == 0);
     const bool openMode = argc == 3 && SDL_strcmp(argv[1], "--open") == 0;
     if (argc > 1 && !benchmarkMode && !openMode)
     {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Uso: EngineCross [--benchmark | --open arquivo.glb]");
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+            "Uso: EngineCross [--benchmark | --open arquivo.glb | --benchmark-glb arquivo.glb [--scalar]]");
         return 1;
     }
 #ifndef ENGINE_CROSS_RELEASE
@@ -263,10 +275,32 @@ int main(int argc, char** argv)
         return 1;
     }
     std::string diagnostic;
-    if (openMode && !scene.openGlb(argv[2], diagnostic))
+    if (scalarBenchmark && glbBenchmark)
+    {
+        scene.setSkinningPath(SkinningPath::Scalar);
+    }
+    if ((openMode || glbBenchmark) && !scene.openGlb(argv[2], diagnostic))
     {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", diagnostic.c_str());
         return 1;
+    }
+    if (glbBenchmark)
+    {
+        const auto& meshes = scene.document()->meshes;
+        if (!scene.animation() ||
+            std::none_of(meshes.begin(), meshes.end(), [](const RigMesh& mesh) { return mesh.skin.has_value(); }))
+        {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "O benchmark GLB requer uma malha com skin e um clipe");
+            return 1;
+        }
+        scene.animation()->play();
+        if (!scene.animation()->playing())
+        {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "O primeiro clipe precisa ter duração positiva");
+            return 1;
+        }
+        SDL_Log("Benchmark GLB: %s | clipe: %s", scene.document()->name.c_str(),
+            scene.document()->clips.front().name.c_str());
     }
 
     Editor editor;
@@ -275,5 +309,6 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    return runFrameLoop(window.get(), editor, scene, startupTime, benchmarkMode);
+    return runFrameLoop(window.get(), editor, scene, startupTime, benchmarkMode,
+        glbBenchmark ? (scalarBenchmark ? "escalar" : "SSE2") : nullptr);
 }

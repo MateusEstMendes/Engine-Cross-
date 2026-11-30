@@ -20,7 +20,7 @@ void expectNear(float actual, float expected)
 
 void checkAnimation(RigDocument& document)
 {
-    if (document.clips.size() != 3)
+    if (document.clips.size() != 3 || document.clips.front().name != "Flexão")
     {
         throw std::runtime_error("Expected three clips");
     }
@@ -125,7 +125,8 @@ int main(int argc, char** argv)
         auto document = importGlb(path);
         const auto& skeleton = document.skeleton;
         if (document.meshes.size() != 1 || document.skins.size() != 1 ||
-            skeleton.nodes().size() != 4 || skeleton.nodes().back().parent != SkeletonNodeId{2})
+            skeleton.nodes().size() != 4 || skeleton.nodes().back().parent != SkeletonNodeId{2} ||
+            skeleton.nodes()[2].name != "Intermediário")
         {
             throw std::runtime_error("Unexpected default scene structure");
         }

@@ -4,7 +4,8 @@
 
 #include <algorithm>
 
-Benchmark::Result Benchmark::recordFrame(Clock::time_point presentationTime, int viewportWidth, int viewportHeight)
+Benchmark::Result Benchmark::recordFrame(Clock::time_point presentationTime, int viewportWidth, int viewportHeight,
+    double skinningMs, const char* skinningPath)
 {
     using namespace std::chrono_literals;
     if (viewportWidth_ == 0)
@@ -35,6 +36,7 @@ Benchmark::Result Benchmark::recordFrame(Clock::time_point presentationTime, int
     // Mede de uma apresentação à seguinte, incluindo toda a sequência do frame.
     frameTimesMs_.push_back(
         std::chrono::duration<double, std::milli>(presentationTime - previousFrame_).count());
+    totalSkinningMs_ += skinningMs;
     previousFrame_ = presentationTime;
     const auto sampleLength = presentationTime - sampleStart_;
     if (sampleLength < 30s)
@@ -50,6 +52,11 @@ Benchmark::Result Benchmark::recordFrame(Clock::time_point presentationTime, int
     const double averageFps = static_cast<double>(frameCount) / sampleSeconds;
     SDL_Log("Benchmark: viewport %d x %d px | VSync desligado | %.3f s | %zu frames | FPS médio %.2f | p95 %.2f ms",
         viewportWidth_, viewportHeight_, sampleSeconds, frameCount, averageFps, *p95);
+    if (skinningPath)
+    {
+        SDL_Log("Skinning %s: %.4f ms médios por frame (CPU, sem upload)",
+            skinningPath, totalSkinningMs_ / static_cast<double>(frameCount));
+    }
     if (averageFps <= 60.0)
     {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Meta do marco: acima de 60 FPS médios");

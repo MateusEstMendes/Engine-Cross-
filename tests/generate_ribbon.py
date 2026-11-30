@@ -80,3 +80,4 @@ folder = Path(__file__).parent / "fixtures"
 folder.mkdir(exist_ok=True)
 (folder / "ribbon.glb").write_bytes(header + struct.pack("<I4s", len(payload), b"JSON") + payload
                                    + struct.pack("<I4s", len(data), b"BIN\0") + data)
+(folder / "invalid.glb").write_bytes(struct.pack("<4sII", b"glTF", 2, 28))

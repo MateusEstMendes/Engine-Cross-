@@ -397,6 +397,7 @@ void Scene::replaceDocument(RigDocument document)
             throw std::runtime_error("Falha ao carregar a malha no OpenGL.");
         }
     }
+    // Só libera o documento anterior depois que todos os buffers novos estiverem prontos.
     document_ = std::move(candidate);
     ++documentRevision_;
 }

@@ -16,6 +16,7 @@ struct EditorFrame
     int viewportHeight = 0;
     bool docked = false;
     bool renderTargetFailed = false;
+    double skinningMs = 0.0;
 };
 
 class Editor

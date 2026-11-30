@@ -33,3 +33,58 @@ A implementação parte da [viewport do Marco 1.1](marco-1.1.md) e usa C++17, SD
 ## Revisão por subfase
 
 Começar pela **1.2.1 — Esqueleto e pose** após a autorização. Em cada subfase, entregar um commit, o diff, os pontos de entrada para leitura e os comandos de verificação com seus resultados. Aguardar revisão e autorização antes de avançar.
+
+## Aceite
+
+### Formatos aceitos
+
+- GLB 2.0 com buffer BIN interno. O editor abre a cena padrão ou a primeira cena quando nenhuma está marcada como padrão.
+- Primitivas trianguladas, com ou sem índices, usando posições e normais em ponto flutuante. Quando faltam normais, o importador calcula uma normal por triângulo. A iluminação usa a cor base RGB de materiais opacos.
+- Skins com até quatro influências por vértice. O importador preserva a ordem de `skin.joints` e usa matrizes inversas de bind identidade quando o arquivo não as fornece. Atributos de pesos inteiros normalizados e pesos em ponto flutuante são aceitos.
+- Canais de translação, rotação e escala nos nós da cena, com `STEP`, `LINEAR` e `CUBICSPLINE`. Os nós intermediários continuam na hierarquia e participam da pose.
+- Arquivos `.gltf`, buffers externos, accessors sparse, texturas, materiais translúcidos ou com máscara, morph targets, compressão Draco/Meshopt e extensões obrigatórias recebem um diagnóstico quando encontrados. Câmeras, UVs, cores de vértices e outros canais de material ficam fora da renderização.
+
+### Reprodução e testes
+
+```powershell
+cmake --preset mingw-debug
+cmake --build --preset mingw-debug
+ctest --test-dir build/mingw-debug --output-on-failure
+cmake --preset mingw-release
+cmake --build --preset mingw-release
+ctest --test-dir build/mingw-release --output-on-failure
+```
+
+O teste de integração usa um contexto OpenGL 2.1. Ele verifica a deformação
+no framebuffer, a seleção na hierarquia e na viewport flutuante após
+redimensionamento, a preservação do documento após um GLB inválido e a
+liberação do VBO ao trocar de documento. Para rodar apenas os testes do
+modelo, acrescente `-LE graphics` ao CTest.
+
+```powershell
+.\build\mingw-release\bin\EngineCross.exe --open tests/fixtures/ribbon.glb
+.\build\mingw-release\bin\EngineCross.exe --benchmark
+.\build\mingw-release\bin\EngineCross.exe --benchmark-glb tests/fixtures/ribbon.glb
+.\build\mingw-release\bin\EngineCross.exe --benchmark-glb tests/fixtures/ribbon.glb --scalar
+```
+
+O GLB de teste tem 2.450 vértices, dois ossos e um nó intermediário.
+O benchmark usa o primeiro clipe em repetição. O tempo de skinning inclui a
+preparação das matrizes dos ossos e a deformação na CPU. O tempo de frame
+também inclui o upload do VBO, a renderização e a apresentação.
+
+### Medições locais
+
+Intel(R) HD Graphics com OpenGL 2.1.0 (driver 8.15.10.2900). Desktop em
+1280 × 720 a 60 Hz, editor maximizado, VSync desligado, 5 s de aquecimento
+e 30 s de amostragem por execução.
+
+| Cenário | Viewport efetiva | FPS médio | p95 do frame | Skinning médio por frame |
+| --- | ---: | ---: | ---: | ---: |
+| Referência 1.1 · Grid e cubo | 1280 × 659 px | 87,25 | 17,44 ms | — |
+| GLB · SSE2 | 869 × 659 px | 84,20 | 15,92 ms | 0,1211 ms |
+| GLB · Escalar | 869 × 659 px | 80,51 | 16,59 ms | 0,1445 ms |
+
+Os dois caminhos do GLB passaram da meta de 60 FPS médios. O teste
+numérico compara posições e normais dos 2.450 vértices da mesma pose
+com tolerância de `0,0001`.

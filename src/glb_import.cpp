@@ -29,6 +29,16 @@ SkeletonNodeId nodeId(const cgltf_data& data, const cgltf_node* node)
     return static_cast<SkeletonNodeId>(node - data.nodes);
 }
 
+std::string readName(char* name, std::string fallback)
+{
+    if (!name || !*name)
+    {
+        return fallback;
+    }
+    const auto length = cgltf_decode_string(name);
+    return std::string(name, length);
+}
+
 void readFloats(const cgltf_accessor& accessor, std::size_t index, float* result, std::size_t count)
 {
     require(cgltf_accessor_read_float(&accessor, index, result, count), "Não foi possível ler um accessor.");
@@ -63,7 +73,7 @@ std::vector<SkeletonNode> readHierarchy(const cgltf_data& data, const std::vecto
     for (const cgltf_node* node : active)
     {
         const auto id = nodeId(data, node);
-        SkeletonNode definition{id, node->name ? node->name : "Nó " + std::to_string(id), std::nullopt};
+        SkeletonNode definition{id, readName(node->name, "Nó " + std::to_string(id)), std::nullopt};
         if (node->parent)
         {
             definition.parent = nodeId(data, node->parent);
@@ -153,6 +163,8 @@ RigMesh readPrimitive(const cgltf_data& data, const cgltf_node& node, const cglt
     {
         mesh.color = glm::make_vec3(primitive.material->pbr_metallic_roughness.base_color_factor);
     }
+    require(!primitive.material || primitive.material->alpha_mode == cgltf_alpha_mode_opaque,
+        "O editor aceita somente materiais opacos.");
 
     const auto* positions = cgltf_find_accessor(&primitive, cgltf_attribute_type_position, 0);
     const auto* normals = cgltf_find_accessor(&primitive, cgltf_attribute_type_normal, 0);
@@ -234,7 +246,7 @@ std::vector<AnimationClip> readAnimations(const cgltf_data& data, const std::vec
     for (std::size_t animationIndex = 0; animationIndex < data.animations_count; ++animationIndex)
     {
         const auto& animation = data.animations[animationIndex];
-        AnimationClip clip{animation.name ? animation.name : "Clipe " + std::to_string(animationIndex + 1), 0.0f, {}};
+        AnimationClip clip{readName(animation.name, "Clipe " + std::to_string(animationIndex + 1)), 0.0f, {}};
         std::unordered_map<SkeletonNodeId, std::size_t> trackIndices;
         for (std::size_t index = 0; index < animation.channels_count; ++index)
         {

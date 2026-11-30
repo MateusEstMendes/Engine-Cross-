@@ -88,17 +88,18 @@ add_library(engine_cross_document STATIC
 target_include_directories(engine_cross_document PRIVATE "${cgltf_SOURCE_DIR}")
 target_link_libraries(engine_cross_document PUBLIC engine_cross_skeleton)
 
-add_executable(EngineCross
-    src/main.cpp
-    src/benchmark.cpp
+add_library(engine_cross_editor STATIC
     src/editor.cpp
     src/fly_camera.cpp
     src/native_editor.cpp
     src/scene.cpp
     src/viewport_target.cpp
 )
+target_link_libraries(engine_cross_editor PUBLIC SDL3::SDL3 glm::glm imguizmo glad engine_cross_document)
+
+add_executable(EngineCross src/main.cpp src/benchmark.cpp)
 target_compile_definitions(EngineCross PRIVATE $<$<CONFIG:Release>:ENGINE_CROSS_RELEASE>)
-target_link_libraries(EngineCross PRIVATE SDL3::SDL3 glm::glm imguizmo glad engine_cross_document)
+target_link_libraries(EngineCross PRIVATE engine_cross_editor)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -111,4 +112,10 @@ if(BUILD_TESTING)
     add_executable(native_rig_tests tests/native_rig_tests.cpp)
     target_link_libraries(native_rig_tests PRIVATE engine_cross_document)
     add_test(NAME native_rig COMMAND native_rig_tests)
+    add_executable(editor_integration tests/editor_integration.cpp)
+    target_link_libraries(editor_integration PRIVATE engine_cross_editor)
+    add_test(NAME editor_integration COMMAND editor_integration
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/ribbon.glb"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/invalid.glb")
+    set_tests_properties(editor_integration PROPERTIES LABELS graphics)
 endif()

@@ -34,3 +34,18 @@ O editor usa VSync no modo normal. Para medir a Release, execute
 maximizado, desliga o VSync e mede a viewport na resolução do framebuffer
 após 5 segundos de aquecimento. Ele encerra ao completar 30 segundos de
 amostragem e informa a resolução efetiva, o FPS médio e o p95 do tempo de frame.
+
+## Esqueletos e animação
+
+Em **Arquivo → Abrir GLB…**, digite o caminho do arquivo. Também é possível
+arrastá-lo para a janela. Abra `tests/fixtures/ribbon.glb`, escolha um clipe
+no painel **Animação** e clique em **Reproduzir**. Selecione um osso pela
+lista **Hierarquia** ou diretamente na **Viewport**.
+
+Em **Arquivo → Braço com espada**, selecione **Antebraço**, altere a rotação
+local em **Rig nativo** e clique em **Aplicar**. Para montar seu próprio rig,
+use **Arquivo → Novo rig vazio**, adicione ossos e anexe uma peça ao osso
+selecionado.
+
+O subset GLB aceito, os comandos de teste e as medições locais estão no
+[Marco 1.2](docs/marco-1.2.md#aceite).

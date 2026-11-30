@@ -15,7 +15,8 @@ public:
         Failed,
     };
 
-    Result recordFrame(Clock::time_point presentationTime, int viewportWidth, int viewportHeight);
+    Result recordFrame(Clock::time_point presentationTime, int viewportWidth, int viewportHeight,
+        double skinningMs, const char* skinningPath);
 
 private:
     int viewportWidth_ = 0;
@@ -24,5 +25,6 @@ private:
     Clock::time_point sampleStart_{};
     Clock::time_point previousFrame_{};
     bool sampling_ = false;
+    double totalSkinningMs_ = 0.0;
     std::vector<double> frameTimesMs_;
 };

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace
 {
@@ -309,7 +310,7 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
     ImGuizmo::BeginFrame();
     // A pose é amostrada antes de desenhar a viewport.
     drawAnimationControls(scene, deltaSeconds);
-    scene.updateGeometry();
+    const double skinningMs = scene.updateGeometry();
     drawHierarchy(scene);
     nativeEditor_.draw(scene);
     scene.updateBoneWires();
@@ -361,7 +362,7 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
                 if (ImGui::IsItemVisible())
                 {
                     viewportDrawList = ImGui::GetWindowDrawList();
-                    frame = {textureWidth, textureHeight, ImGui::IsWindowDocked()};
+                    frame = {textureWidth, textureHeight, ImGui::IsWindowDocked(), false, skinningMs};
                 }
             }
             else
