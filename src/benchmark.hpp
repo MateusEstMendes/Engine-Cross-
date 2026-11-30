@@ -1,0 +1,28 @@
+#pragma once
+
+#include <chrono>
+#include <vector>
+
+class Benchmark
+{
+public:
+    using Clock = std::chrono::steady_clock;
+
+    enum class Result
+    {
+        Running,
+        Passed,
+        Failed,
+    };
+
+    Result recordFrame(Clock::time_point presentationTime, int viewportWidth, int viewportHeight);
+
+private:
+    int viewportWidth_ = 0;
+    int viewportHeight_ = 0;
+    Clock::time_point warmupStart_{};
+    Clock::time_point sampleStart_{};
+    Clock::time_point previousFrame_{};
+    bool sampling_ = false;
+    std::vector<double> frameTimesMs_;
+};

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glad/gl.h>
+#include <glm/mat4x4.hpp>
 
 class Scene
 {
@@ -12,7 +13,7 @@ public:
     Scene& operator=(const Scene&) = delete;
 
     bool initialize();
-    void draw(int pixelWidth, int pixelHeight) const;
+    void draw(const glm::mat4& view, int pixelWidth, int pixelHeight) const;
 
 private:
     GLuint program_ = 0;

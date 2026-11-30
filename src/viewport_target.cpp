@@ -109,10 +109,10 @@ bool ViewportTarget::resize(int pixelWidth, int pixelHeight)
     return complete_;
 }
 
-void ViewportTarget::draw(const Scene& scene) const
+void ViewportTarget::draw(const Scene& scene, const glm::mat4& view) const
 {
     api_.bindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
-    scene.draw(pixelWidth_, pixelHeight_);
+    scene.draw(view, pixelWidth_, pixelHeight_);
     api_.bindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 

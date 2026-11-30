@@ -24,3 +24,13 @@ Viewport mostra o grid no plano XZ e o cubo iluminado. Arraste a aba para
 soltar o painel e use os alvos de acoplamento para encaixá-lo novamente.
 O terminal registra o renderizador, as versões de OpenGL e GLSL, a extensão
 de framebuffer usada e o tempo até o primeiro frame apresentado.
+
+Na cena, segure o botão direito para olhar com o mouse e voar com `WASD`.
+A roda ajusta a velocidade. A captura é liberada ao soltar o botão direito
+ou quando a janela perde o foco.
+
+O editor usa VSync no modo normal. Para medir a Release, execute
+`.\build\mingw-release\bin\EngineCross.exe --benchmark`. O editor abre
+maximizado, desliga o VSync e mede a viewport na resolução do framebuffer
+após 5 segundos de aquecimento. Ele encerra ao completar 30 segundos de
+amostragem e informa a resolução efetiva, o FPS médio e o p95 do tempo de frame.

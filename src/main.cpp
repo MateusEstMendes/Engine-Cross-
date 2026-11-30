@@ -1,3 +1,4 @@
+#include "benchmark.hpp"
 #include "editor.hpp"
 #include "scene.hpp"
 
@@ -63,15 +64,19 @@ bool initializeOpenGl()
     return true;
 }
 
-int runFrameLoop(SDL_Window* window, Editor& editor, const Scene& scene, Clock::time_point startupTime)
+int runFrameLoop(SDL_Window* window, Editor& editor, const Scene& scene, Clock::time_point startupTime,
+    bool benchmarkMode)
 {
     const SDL_WindowID windowId = SDL_GetWindowID(window);
     bool waitForEvents = false;
     bool firstFramePresented = false;
+    auto previousUpdate = Clock::now();
+    Benchmark benchmark;
 
     for (;;)
     {
         // Eventos: a janela minimizada aguarda sem desenhar.
+        const bool resumed = waitForEvents;
         if (waitForEvents && !SDL_WaitEvent(nullptr))
         {
             return reportSdlError("SDL_WaitEvent");
@@ -84,12 +89,27 @@ int runFrameLoop(SDL_Window* window, Editor& editor, const Scene& scene, Clock::
             if (event.type == SDL_EVENT_QUIT ||
                 (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == windowId))
             {
-                return 0;
+                if (benchmarkMode)
+                {
+                    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Benchmark interrompido antes do fim da amostragem");
+                }
+                return benchmarkMode ? 1 : 0;
             }
         }
 
-        if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED)
+        const SDL_WindowFlags windowFlags = SDL_GetWindowFlags(window);
+        if (benchmarkMode && !(windowFlags & SDL_WINDOW_MAXIMIZED))
         {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Benchmark interrompido: o editor deve permanecer maximizado");
+            return 1;
+        }
+        if (windowFlags & SDL_WINDOW_MINIMIZED)
+        {
+            if (benchmarkMode)
+            {
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Benchmark interrompido: o editor foi minimizado");
+                return 1;
+            }
             waitForEvents = true;
             continue;
         }
@@ -104,32 +124,73 @@ int runFrameLoop(SDL_Window* window, Editor& editor, const Scene& scene, Clock::
         waitForEvents = pixelWidth <= 0 || pixelHeight <= 0;
         if (waitForEvents)
         {
+            if (benchmarkMode)
+            {
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Benchmark interrompido: a área do editor ficou vazia");
+                return 1;
+            }
             continue;
         }
+        const auto updateTime = Clock::now();
+        const float deltaSeconds = resumed ? 0.0f : std::chrono::duration<float>(updateTime - previousUpdate).count();
+        previousUpdate = updateTime;
         editor.beginFrame();
 
         // Desenho.
-        const bool sceneDrawn = editor.draw(scene, pixelWidth, pixelHeight);
+        const EditorFrame frame = editor.draw(scene, pixelWidth, pixelHeight, deltaSeconds);
+        const bool sceneDrawn = frame.viewportWidth > 0;
+        if (benchmarkMode && frame.renderTargetFailed)
+        {
+            return 1;
+        }
+        if (benchmarkMode && ((sceneDrawn && !frame.docked) || (firstFramePresented && !sceneDrawn)))
+        {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Benchmark interrompido: a viewport deve permanecer visível e acoplada");
+            return 1;
+        }
 
         // Apresentação.
         if (!SDL_GL_SwapWindow(window))
         {
             return reportSdlError("SDL_GL_SwapWindow");
         }
+        const auto presentationTime = Clock::now();
         if (!firstFramePresented && sceneDrawn)
         {
             const auto startupMilliseconds =
-                std::chrono::duration<double, std::milli>(Clock::now() - startupTime).count();
+                std::chrono::duration<double, std::milli>(presentationTime - startupTime).count();
             SDL_Log("Primeiro frame: %d x %d px em %.1f ms", pixelWidth, pixelHeight, startupMilliseconds);
             firstFramePresented = true;
+        }
+        if (benchmarkMode && sceneDrawn)
+        {
+            const auto result = benchmark.recordFrame(presentationTime, frame.viewportWidth, frame.viewportHeight);
+            if (result != Benchmark::Result::Running)
+            {
+                return result == Benchmark::Result::Passed ? 0 : 1;
+            }
         }
     }
 }
 }
 
-int main(int, char**)
+int main(int argc, char** argv)
 {
     const auto startupTime = Clock::now();
+    const bool benchmarkMode = argc == 2 && SDL_strcmp(argv[1], "--benchmark") == 0;
+    if (argc > 1 && !benchmarkMode)
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Uso: EngineCross [--benchmark]");
+        return 1;
+    }
+#ifndef ENGINE_CROSS_RELEASE
+    if (benchmarkMode)
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "O benchmark requer a configuração Release");
+        return 1;
+    }
+#endif
+
     // O editor e a cena liberam recursos antes do contexto OpenGL, da janela e da SDL.
     const SdlSession sdl;
     if (!SDL_Init(SDL_INIT_VIDEO))
@@ -150,6 +211,10 @@ int main(int, char**)
     {
         return reportSdlError("SDL_CreateWindow");
     }
+    if (benchmarkMode && (!SDL_MaximizeWindow(window.get()) || !SDL_SyncWindow(window.get())))
+    {
+        return reportSdlError("Falha ao maximizar a janela para o benchmark");
+    }
 
     const OpenGlContext context(SDL_GL_CreateContext(window.get()), SDL_GL_DestroyContext);
     if (!context)
@@ -159,6 +224,36 @@ int main(int, char**)
     if (!initializeOpenGl())
     {
         return 1;
+    }
+
+    const int requestedSwapInterval = benchmarkMode ? 0 : 1;
+    if (!SDL_GL_SetSwapInterval(requestedSwapInterval))
+    {
+        return reportSdlError("SDL_GL_SetSwapInterval");
+    }
+    int swapInterval = 0;
+    if (!SDL_GL_GetSwapInterval(&swapInterval))
+    {
+        return reportSdlError("SDL_GL_GetSwapInterval");
+    }
+    if (swapInterval != requestedSwapInterval)
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "VSync: intervalo solicitado %d, obtido %d",
+            requestedSwapInterval, swapInterval);
+        return 1;
+    }
+    SDL_Log("VSync: %s (intervalo %d)", swapInterval == 0 ? "desligado" : "ligado", swapInterval);
+
+    if (benchmarkMode)
+    {
+        const SDL_DisplayMode* display = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window.get()));
+        if (!display)
+        {
+            return reportSdlError("SDL_GetDesktopDisplayMode");
+        }
+        SDL_Log("Desktop: %d x %d px a %.2f Hz",
+            static_cast<int>(display->w * display->pixel_density),
+            static_cast<int>(display->h * display->pixel_density), display->refresh_rate);
     }
 
     Scene scene;
@@ -173,5 +268,5 @@ int main(int, char**)
         return 1;
     }
 
-    return runFrameLoop(window.get(), editor, scene, startupTime);
+    return runFrameLoop(window.get(), editor, scene, startupTime, benchmarkMode);
 }

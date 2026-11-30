@@ -26,6 +26,7 @@ Editor::~Editor()
 
 bool Editor::initialize(SDL_Window* window, SDL_GLContext context)
 {
+    window_ = window;
     if (!viewportTarget_.initialize())
     {
         return false;
@@ -57,6 +58,17 @@ bool Editor::initialize(SDL_Window* window, SDL_GLContext context)
 
 void Editor::processEvent(const SDL_Event& event)
 {
+    camera_.processEvent(event);
+    if ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
+        event.button.button == SDL_BUTTON_RIGHT && event.button.windowID == SDL_GetWindowID(window_))
+    {
+        rightButtonDown_ = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+    }
+    else if ((event.type == SDL_EVENT_WINDOW_FOCUS_LOST || event.type == SDL_EVENT_WINDOW_MINIMIZED) &&
+        event.window.windowID == SDL_GetWindowID(window_))
+    {
+        rightButtonDown_ = false;
+    }
     ImGui_ImplSDL3_ProcessEvent(&event);
 }
 
@@ -67,13 +79,14 @@ void Editor::beginFrame()
     ImGui::NewFrame();
 }
 
-bool Editor::draw(const Scene& scene, int pixelWidth, int pixelHeight)
+EditorFrame Editor::draw(const Scene& scene, int pixelWidth, int pixelHeight, float deltaSeconds)
 {
     const ImGuiID dockspace = ImGui::DockSpaceOverViewport();
     ImGuizmo::BeginFrame();
 
     ImGui::SetNextWindowDockID(dockspace, ImGuiCond_FirstUseEver);
     ImDrawList* viewportDrawList = nullptr;
+    EditorFrame frame;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     if (ImGui::Begin("Viewport", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
     {
@@ -86,17 +99,31 @@ bool Editor::draw(const Scene& scene, int pixelWidth, int pixelHeight)
         {
             if (viewportTarget_.resize(textureWidth, textureHeight))
             {
-                viewportTarget_.draw(scene);
                 // A origem da textura OpenGL fica no canto inferior esquerdo.
                 ImGui::Image(ImTextureRef(static_cast<ImTextureID>(viewportTarget_.colorTexture())),
                     available, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
+                const bool sceneHovered = ImGui::IsItemHovered();
+                // A fila do ImGui pode entregar o clique depois de o SDL já ter recebido a soltura.
+                if (sceneHovered && rightButtonDown_ && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+                {
+                    camera_.capture(window_);
+                }
+                const float wheelSteps = ImGui::GetIO().MouseWheel;
+                if (wheelSteps != 0.0f && (sceneHovered || camera_.isCaptured()))
+                {
+                    camera_.adjustSpeed(wheelSteps);
+                }
+                camera_.update(deltaSeconds);
+                viewportTarget_.draw(scene, camera_.viewMatrix());
                 if (ImGui::IsItemVisible())
                 {
                     viewportDrawList = ImGui::GetWindowDrawList();
+                    frame = {textureWidth, textureHeight, ImGui::IsWindowDocked()};
                 }
             }
             else
             {
+                frame.renderTargetFailed = true;
                 ImGui::TextUnformatted("Framebuffer indisponível. Consulte o terminal.");
             }
         }
@@ -117,8 +144,8 @@ bool Editor::draw(const Scene& scene, int pixelWidth, int pixelHeight)
     {
         if (drawList == viewportDrawList)
         {
-            return true;
+            return frame;
         }
     }
-    return false;
+    return {0, 0, false, frame.renderTargetFailed};
 }

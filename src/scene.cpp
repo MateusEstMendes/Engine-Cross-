@@ -232,10 +232,8 @@ bool Scene::initialize()
     return true;
 }
 
-void Scene::draw(int pixelWidth, int pixelHeight) const
+void Scene::draw(const glm::mat4& view, int pixelWidth, int pixelHeight) const
 {
-    static const glm::mat4 view = glm::lookAt(glm::vec3(4.0f, 3.0f, 5.0f),
-        glm::vec3(0.0f, 0.35f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
     const float aspectRatio = static_cast<float>(pixelWidth) / static_cast<float>(pixelHeight);
     const glm::mat4 projection = glm::perspective(glm::radians(45.0f), aspectRatio, 0.1f, 50.0f);
     const glm::mat4 viewProjection = projection * view;

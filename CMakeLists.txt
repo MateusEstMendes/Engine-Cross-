@@ -71,8 +71,11 @@ target_include_directories(glad PUBLIC third_party/glad/include)
 
 add_executable(EngineCross
     src/main.cpp
+    src/benchmark.cpp
     src/editor.cpp
+    src/fly_camera.cpp
     src/scene.cpp
     src/viewport_target.cpp
 )
+target_compile_definitions(EngineCross PRIVATE $<$<CONFIG:Release>:ENGINE_CROSS_RELEASE>)
 target_link_libraries(EngineCross PRIVATE SDL3::SDL3 glm::glm imguizmo glad)

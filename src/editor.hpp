@@ -1,10 +1,19 @@
 #pragma once
 
+#include "fly_camera.hpp"
 #include "viewport_target.hpp"
 
 #include <SDL3/SDL_video.h>
 
 union SDL_Event;
+
+struct EditorFrame
+{
+    int viewportWidth = 0;
+    int viewportHeight = 0;
+    bool docked = false;
+    bool renderTargetFailed = false;
+};
 
 class Editor
 {
@@ -18,11 +27,14 @@ public:
     bool initialize(SDL_Window* window, SDL_GLContext context);
     void processEvent(const SDL_Event& event);
     void beginFrame();
-    bool draw(const Scene& scene, int pixelWidth, int pixelHeight);
+    EditorFrame draw(const Scene& scene, int pixelWidth, int pixelHeight, float deltaSeconds);
 
 private:
+    SDL_Window* window_ = nullptr;
     ViewportTarget viewportTarget_;
+    FlyCamera camera_;
     bool contextCreated_ = false;
     bool platformStarted_ = false;
     bool rendererStarted_ = false;
+    bool rightButtonDown_ = false;
 };

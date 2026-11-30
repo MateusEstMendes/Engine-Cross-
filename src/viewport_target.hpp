@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glad/gl.h>
+#include <glm/mat4x4.hpp>
 
 class Scene;
 
@@ -15,7 +16,7 @@ public:
 
     bool initialize();
     bool resize(int pixelWidth, int pixelHeight);
-    void draw(const Scene& scene) const;
+    void draw(const Scene& scene, const glm::mat4& view) const;
     GLuint colorTexture() const;
 
 private:
