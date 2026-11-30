@@ -33,6 +33,8 @@ A referência para pegar e arrastar membros é o [Ragdoll para Blender](https://
 2. Arraste o losango laranja para mudar a dobra. O pole fica na posição escolhida enquanto os pivôs da cadeia correspondem à pose do gesto. Soltar confirma uma ação para a cadeia e seu pole. **Esc** cancela, **Ctrl+Z** desfaz e **Ctrl+Y** refaz. **FK** retoma os gizmos de osso na pose resolvida.
 3. Em outro rig, use **Configurar cadeia IK** e clique na raiz, na articulação filha e na extremidade filha pela **Hierarquia**. Um nó intermediário importado pode ser usado como articulação. As cadeias ficam em memória no documento aberto.
 
+No preset **Braço com espada**, a mão e o cotovelo são juntas conectadas. Em **FK**, use **W** no osso **Braço** para mover o conjunto e **E** para girar as juntas. Para puxar a mão, use **IK → W**.
+
 O solver mede os segmentos na pose atual ao iniciar cada gesto. A decomposição TRS com Gram–Schmidt elimina o cisalhamento da raiz e da articulação locais e conserva suas escalas. Sob escala não uniforme, o solver pode ajustar a magnitude dos deslocamentos locais da articulação e da extremidade para manter o alvo e os comprimentos no espaço do rig. Segmentos de comprimento zero e bases singulares ficam indisponíveis para arraste.
 
 ### Usar a entrega 1.3.4

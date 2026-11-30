@@ -19,6 +19,7 @@ struct NativeBone
     std::string name;
     std::optional<SkeletonNodeId> parent;
     NativeTransform local;
+    bool connectedToParent = false;
 };
 
 enum class AttachmentShape { Block, Blade, Capsule };

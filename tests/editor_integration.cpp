@@ -389,6 +389,75 @@ void releaseIkMouse(Editor& editor, SDL_Window* window, Scene& scene)
     drawFrame(editor, window, scene);
 }
 
+void checkConnectedArm(Editor& editor, SDL_Window* window, Scene& scene, ImGuiWindow& viewport)
+{
+    const auto chain = scene.ikChains().front();
+    const auto& skeleton = scene.document()->skeleton;
+    const auto before = chainPose(skeleton, chain);
+    const auto& history = *scene.poseHistory();
+    auto frame = drawFrame(editor, window, scene);
+    const auto* panel = ImGui::FindWindowByName("Pose");
+    require(panel != nullptr, "Connected arm pose controls unavailable");
+    const auto origin = panel->DC.CursorStartPos;
+    const ImVec2 translation(origin.x + 30.0f, origin.y + ImGui::GetFrameHeightWithSpacing() +
+        ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeight() * 0.5f);
+    auto& io = ImGui::GetIO();
+    for (const auto bone : {chain.joint, chain.end})
+    {
+        scene.selectBone(bone);
+        pressKey(editor, window, scene, ImGuiKey_W);
+        const auto center = projectGizmoPoint(viewport, frame, skeleton.poseGlobal(bone)[3]);
+        for (const auto start : {center, translation})
+        {
+            io.AddMousePosEvent(start.x, start.y);
+            drawFrame(editor, window, scene);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+            drawFrame(editor, window, scene);
+            io.AddMousePosEvent(start.x + 35.0f, start.y);
+            drawFrame(editor, window, scene);
+            require(!history.active() && chainPose(skeleton, chain) == before,
+                "FK translation of a connected joint detached its segment");
+            releaseIkMouse(editor, window, scene);
+            scene.selectBone(bone);
+        }
+    }
+
+    scene.selectBone(chain.root);
+    frame = drawFrame(editor, window, scene);
+    const auto rootBefore = skeleton.poseGlobal(chain.root)[3];
+    const auto handBefore = skeleton.poseGlobal(chain.end)[3];
+    const auto root = projectGizmoPoint(viewport, frame, rootBefore);
+    const auto x = projectGizmoPoint(viewport, frame, rootBefore + glm::vec4(1, 0, 0, 0));
+    const auto axis = glm::normalize(glm::vec2(x.x - root.x, x.y - root.y));
+    dragGizmo(editor, window, scene, {root.x + 19 * axis.x, root.y + 19 * axis.y},
+        {root.x + 39 * axis.x, root.y + 39 * axis.y}, 0.0f, "Connected arm root could not move in FK");
+    const auto rootDelta = skeleton.poseGlobal(chain.root)[3] - rootBefore;
+    const auto handDelta = skeleton.poseGlobal(chain.end)[3] - handBefore;
+    require(glm::length(rootDelta) > 0.05f && glm::length(rootDelta - handDelta) < 0.0001f,
+        "Moving the root did not carry the connected arm and sword together");
+    require(scene.poseHistory()->undo() && chainPose(skeleton, chain) == before, "Root move did not undo as a unit");
+    scene.selectBone(chain.joint);
+    pressKey(editor, window, scene, ImGuiKey_E);
+    frame = drawFrame(editor, window, scene);
+    const auto joint = projectGizmoPoint(viewport, frame, skeleton.poseGlobal(chain.joint)[3]);
+    std::optional<ImVec2> handle;
+    for (float offset = 12.0f; offset <= 48.0f && !handle; offset += 2.0f)
+    {
+        io.AddMousePosEvent(joint.x + offset, joint.y);
+        drawFrame(editor, window, scene);
+        if (ImGuizmo::IsOver())
+        {
+            handle = ImVec2(joint.x + offset, joint.y);
+        }
+    }
+    require(handle.has_value(), "Connected joint rotation handle not found");
+    dragGizmo(editor, window, scene, *handle, {joint.x + 20.0f, joint.y - 30.0f}, 0.0f,
+        "Connected joint rotation handle lost mouse capture");
+    require(skeleton.poseLocal(chain.joint)[3] == before[1][3] && skeleton.poseLocal(chain.joint) != before[1] &&
+        skeleton.poseGlobal(chain.end)[3] != handBefore, "FK rotation did not bend the connected chain");
+    require(scene.poseHistory()->undo(), "Connected joint rotation could not be undone");
+}
+
 void checkIkArm(Editor& editor, SDL_Window* window, Scene& scene, ImGuiWindow& viewport)
 {
     require(scene.ikChains().size() == 1, "Sword preset did not provide the IK chain");
@@ -600,7 +669,12 @@ void checkEditor(Editor& editor, SDL_Window* window, Scene& scene, const char* p
         "An incompatible drop replaced the document or released its buffer");
 
     std::string diagnostic;
-    require(scene.setNativeRig(armWithSword(), std::nullopt, diagnostic), "Native preset failed");
+    auto freeArm = armWithSword();
+    for (auto& bone : freeArm.bones)
+    {
+        bone.connectedToParent = false;
+    }
+    require(scene.setNativeRig(std::move(freeArm), std::nullopt, diagnostic), "Free FK test rig failed");
     require(glIsBuffer(importedBuffer) == GL_FALSE, "Old GLB vertex buffer was not released");
     // Fecha o diagnóstico antes de testar a seleção no novo documento.
     ImGui::ClosePopupToLevel(0, true);
@@ -644,6 +718,9 @@ void checkEditor(Editor& editor, SDL_Window* window, Scene& scene, const char* p
     history->cancel();
     require(skeleton.poseGlobal(attachment) == swordBefore, "Native attachment did not return on cancel");
     checkFkGizmos(editor, window, scene, *viewport);
+    require(scene.setNativeRig(armWithSword(), 0, diagnostic), "Connected arm preset failed");
+    scene.setPoseMode(true);
+    checkConnectedArm(editor, window, scene, *viewport);
     checkIkArm(editor, window, scene, *viewport);
     checkIkLegAndGlb(editor, window, scene, *viewport, path);
     checkPoseUtilities(editor, window, scene, path);

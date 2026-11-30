@@ -390,6 +390,21 @@ bool Scene::isBone(SkeletonNodeId node) const
     return document_ && document_->boneIds.count(node);
 }
 
+bool Scene::canTranslateFk(SkeletonNodeId node) const
+{
+    if (!isBone(node))
+    {
+        return false;
+    }
+    const auto& rig = document_->document.native;
+    if (!rig)
+    {
+        return true;
+    }
+    const auto& bone = rig->bone(node);
+    return !bone.parent || !bone.connectedToParent;
+}
+
 std::optional<SkeletonNodeId> Scene::selectedBone() const
 {
     return document_ ? document_->selectedBone : std::nullopt;

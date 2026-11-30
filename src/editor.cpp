@@ -463,6 +463,7 @@ void Editor::drawPoseControls(Scene& scene)
 
         ikEditor_.drawModeControls(history->active());
         const auto bone = scene.selectedBone();
+        const bool connectedFkBone = bone && !ikEditor_.enabled() && !scene.canTranslateFk(*bone);
         if (ikEditor_.enabled())
         {
             ikEditor_.drawChainControls(scene);
@@ -472,6 +473,7 @@ void Editor::drawPoseControls(Scene& scene)
             auto local = scene.document()->skeleton.poseLocal(*bone);
             ImGui::PushID(static_cast<int>(*bone));
             ImGui::TextUnformatted("Translação local");
+            ImGui::BeginDisabled(connectedFkBone);
             const char* axes[] = {"X", "Y", "Z"};
             for (int axis = 0; axis < 3; ++axis)
             {
@@ -505,7 +507,12 @@ void Editor::drawPoseControls(Scene& scene)
                     }
                 }
             }
+            ImGui::EndDisabled();
             ImGui::PopID();
+            if (connectedFkBone)
+            {
+                ImGui::TextWrapped("Junta conectada. Gire em FK ou puxe a mão em IK.");
+            }
         }
         else
         {
@@ -516,7 +523,8 @@ void Editor::drawPoseControls(Scene& scene)
         for (int index = 0; index < 4; ++index)
         {
             const auto tool = static_cast<PoseTool>(index);
-            ImGui::BeginDisabled(ikEditor_.enabled() && index >= 2);
+            ImGui::BeginDisabled((ikEditor_.enabled() && index >= 2) ||
+                (connectedFkBone && tool == PoseTool::Move));
             if (ImGui::RadioButton(tools[index], poseTool_ == tool))
             {
                 poseTool_ = tool;
@@ -567,7 +575,7 @@ bool Editor::drawPoseGizmo(Scene& scene, const glm::mat4& view, const glm::mat4&
         return ikEditor_.drawViewport(scene, view, projection, origin, size, imageHovered, cameraOwnsMouse,
             poseTool_ == PoseTool::Move, globalPoseAxes_);
     }
-    if (!bone || poseTool_ == PoseTool::Select)
+    if (!bone || poseTool_ == PoseTool::Select || (poseTool_ == PoseTool::Move && !scene.canTranslateFk(*bone)))
     {
         return false;
     }

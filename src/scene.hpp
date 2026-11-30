@@ -32,6 +32,7 @@ public:
     double updateGeometry();
     void setSkinningPath(SkinningPath path);
     bool isBone(SkeletonNodeId node) const;
+    bool canTranslateFk(SkeletonNodeId node) const;
     std::optional<SkeletonNodeId> selectedBone() const;
     void selectBone(std::optional<SkeletonNodeId> bone);
     void updateBoneWires();

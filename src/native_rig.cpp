@@ -196,8 +196,8 @@ NativeRig armWithSword()
     const auto hand = rig.addBone(forearm);
     rig.ikChains.push_back({arm, forearm, hand});
     rig.bone(arm) = {arm, "Braço", std::nullopt, {{-1.45f, 1.35f, 0.0f}, {0, 0, -12}, {1, 1, 1}}};
-    rig.bone(forearm) = {forearm, "Antebraço", arm, {{0.90f, 0, 0}, {0, 0, 34}, {1, 1, 1}}};
-    rig.bone(hand) = {hand, "Mão", forearm, {{0.78f, 0, 0}, {0, 0, -8}, {1, 1, 1}}};
+    rig.bone(forearm) = {forearm, "Antebraço", arm, {{0.90f, 0, 0}, {0, 0, 34}, {1, 1, 1}}, true};
+    rig.bone(hand) = {hand, "Mão", forearm, {{0.78f, 0, 0}, {0, 0, -8}, {1, 1, 1}}, true};
     rig.attachments = {
         {arm, AttachmentShape::Capsule, {0.40f, 0, 0}, {1.15f, 0.45f, 0.46f}, {0.23f, 0.45f, 0.69f}},
         {forearm, AttachmentShape::Block, {0.38f, 0, 0}, {0.84f, 0.35f, 0.37f}, {0.32f, 0.55f, 0.78f}},
