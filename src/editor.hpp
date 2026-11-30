@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fly_camera.hpp"
+#include "ik_editor.hpp"
 #include "native_editor.hpp"
 #include "viewport_target.hpp"
 
@@ -41,6 +42,7 @@ private:
     void drawPoseControls(Scene& scene);
     void cancelPoseDrag(PoseHistory& history);
     void resetPoseGizmo();
+    void drawHierarchy(Scene& scene);
     bool drawPoseGizmo(Scene& scene, const glm::mat4& view, const glm::mat4& projection,
         const ImVec2& origin, const ImVec2& size, bool imageHovered);
 
@@ -48,6 +50,7 @@ private:
     ViewportTarget viewportTarget_;
     FlyCamera camera_;
     NativeEditor nativeEditor_;
+    IkEditor ikEditor_;
     bool contextCreated_ = false;
     bool platformStarted_ = false;
     bool rendererStarted_ = false;

@@ -327,6 +327,211 @@ void checkFkGizmos(Editor& editor, SDL_Window* window, Scene& scene, ImGuiWindow
     require(scene.selectedBone() == 1 && !history->active(), "Q did not return to bone selection");
 }
 
+ImVec2 poseModeButton(bool ik)
+{
+    const auto* panel = ImGui::FindWindowByName("Pose");
+    require(panel != nullptr, "Pose controls unavailable");
+    const auto& style = ImGui::GetStyle();
+    const float fkStart = panel->DC.CursorStartPos.x + ImGui::CalcTextSize("Desfazer").x +
+        ImGui::CalcTextSize("Refazer").x + 4.0f * style.FramePadding.x + 2.0f * style.ItemSpacing.x;
+    const float ikOffset = ImGui::GetFrameHeight() + ImGui::CalcTextSize("FK").x +
+        style.ItemInnerSpacing.x + style.ItemSpacing.x;
+    return {fkStart + (ik ? ikOffset : 0.0f) + ImGui::GetFrameHeight() * 0.5f,
+        panel->DC.CursorStartPos.y + ImGui::GetFrameHeight() * 0.5f};
+}
+
+void configureFromHierarchy(Editor& editor, SDL_Window* window, Scene& scene, int firstRow)
+{
+    const auto* panel = ImGui::FindWindowByName("Pose");
+    const auto* hierarchy = ImGui::FindWindowByName("Hierarquia");
+    require(panel && hierarchy, "IK configuration panels unavailable");
+    click(editor, window, scene, {panel->DC.CursorStartPos.x + 35.0f,
+        panel->DC.CursorStartPos.y + ImGui::GetFrameHeightWithSpacing() + ImGui::GetFrameHeight() * 0.5f});
+    for (int bone = 0; bone < 3; ++bone)
+    {
+        click(editor, window, scene,
+            {hierarchy->DC.CursorStartPos.x + 12.0f + (firstRow + bone) * ImGui::GetStyle().IndentSpacing,
+            hierarchy->DC.CursorStartPos.y + (firstRow + bone + 1) * ImGui::GetTextLineHeightWithSpacing() +
+                ImGui::GetTextLineHeight() * 0.5f});
+    }
+    require(scene.ikChains().size() == 1 && scene.selectedBone() == scene.ikChains().front().end,
+        "Hierarchy did not configure and select an IK chain");
+}
+
+std::array<glm::mat4, 3> chainPose(const Skeleton& skeleton, const TwoBoneChain& chain)
+{
+    return {skeleton.poseLocal(chain.root), skeleton.poseLocal(chain.joint), skeleton.poseLocal(chain.end)};
+}
+
+void checkChainLengths(const TwoBoneGesture& before, const TwoBoneGesture& after)
+{
+    require(glm::length(before.root() - after.root()) < 0.0001f &&
+        std::abs(glm::length(before.joint() - before.root()) - glm::length(after.joint() - after.root())) < 0.0001f &&
+        std::abs(glm::length(before.end() - before.joint()) - glm::length(after.end() - after.joint())) < 0.0001f,
+        "IK moved the root or changed segment lengths");
+}
+
+void moveIkMouse(Editor& editor, SDL_Window* window, Scene& scene, ImVec2 start, ImVec2 end, float scale = 0.0f)
+{
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent(start.x, start.y);
+    drawFrame(editor, window, scene, scale);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    drawFrame(editor, window, scene, scale);
+    require(scene.poseHistory()->active(), "IK handle did not capture the mouse");
+    io.AddMousePosEvent(end.x, end.y);
+    drawFrame(editor, window, scene, scale);
+}
+
+void releaseIkMouse(Editor& editor, SDL_Window* window, Scene& scene)
+{
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    drawFrame(editor, window, scene);
+}
+
+void checkIkArm(Editor& editor, SDL_Window* window, Scene& scene, ImGuiWindow& viewport)
+{
+    require(scene.ikChains().size() == 1, "Sword preset did not provide the IK chain");
+    const auto chain = scene.ikChains().front();
+    const auto& skeleton = scene.document()->skeleton;
+    auto& history = *scene.poseHistory();
+    const auto beforePose = chainPose(skeleton, chain);
+    const auto before = *TwoBoneGesture::fromPose(skeleton, chain);
+    require(scene.document()->meshes.back().node == chain.end, "The sword is not attached to the IK hand");
+    click(editor, window, scene, poseModeButton(true));
+    pressKey(editor, window, scene, ImGuiKey_W);
+    constexpr float scale = 1.5f;
+    const auto frame = drawFrame(editor, window, scene, scale);
+    const auto hand = projectGizmoPoint(viewport, frame, glm::vec4(before.end(), 1));
+    const auto shoulder = projectGizmoPoint(viewport, frame, glm::vec4(before.root(), 1));
+    const ImVec2 inward((hand.x + shoulder.x) * 0.5f, (hand.y + shoulder.y) * 0.5f);
+    const auto originalFrame = render(scene, FlyCamera{}.viewMatrix());
+    moveIkMouse(editor, window, scene, hand, inward, scale);
+    const auto bent = *TwoBoneGesture::fromPose(skeleton, chain);
+    const auto bentHand = projectGizmoPoint(viewport, frame, glm::vec4(bent.end(), 1));
+    checkChainLengths(before, bent);
+    require(scene.selectedBone() == chain.end && std::hypot(bentHand.x - inward.x, bentHand.y - inward.y) < 1.1f &&
+        glm::length(bent.joint() - before.joint()) > 0.1f, "The direct drag did not bend the elbow under the cursor");
+    require(changedChannels(originalFrame, render(scene, FlyCamera{}.viewMatrix())) > 100,
+        "The rendered arm and sword did not follow the IK preview");
+    const auto bentPose = chainPose(skeleton, chain);
+    releaseIkMouse(editor, window, scene);
+    pressKey(editor, window, scene, ImGuiKey_Z, true);
+    require(chainPose(skeleton, chain) == beforePose && !history.canUndo(), "IK undo did not restore the whole arm");
+    pressKey(editor, window, scene, ImGuiKey_Y, true);
+    require(chainPose(skeleton, chain) == bentPose, "IK redo did not restore the whole arm");
+
+    const auto normalFrame = drawFrame(editor, window, scene);
+    const auto handNow = projectGizmoPoint(viewport, normalFrame, glm::vec4(bent.end(), 1));
+    moveIkMouse(editor, window, scene, handNow, {handNow.x + 145.0f, handNow.y});
+    const auto straight = *TwoBoneGesture::fromPose(skeleton, chain);
+    checkChainLengths(before, straight);
+    require(std::abs(glm::length(straight.end() - straight.root()) -
+        glm::length(before.joint() - before.root()) - glm::length(before.end() - before.joint())) < 0.0001f,
+        "The hand did not stop at full extension");
+    pressKey(editor, window, scene, ImGuiKey_Escape);
+    releaseIkMouse(editor, window, scene);
+    require(chainPose(skeleton, chain) == bentPose && !history.active(), "Escape did not cancel the IK gesture");
+
+    moveIkMouse(editor, window, scene, handNow, {handNow.x + 18.0f, handNow.y});
+    SDL_Event rightButton{};
+    rightButton.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    rightButton.button.windowID = SDL_GetWindowID(window);
+    rightButton.button.button = SDL_BUTTON_RIGHT;
+    editor.processEvent(rightButton);
+    drawFrame(editor, window, scene);
+    require(chainPose(skeleton, chain) == bentPose && !history.active(), "Camera did not take priority over IK");
+    rightButton.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    editor.processEvent(rightButton);
+    releaseIkMouse(editor, window, scene);
+
+    const auto axisPoint = projectGizmoPoint(viewport, normalFrame, glm::vec4(bent.end() + glm::vec3(1, 0, 0), 1));
+    const auto axis = glm::normalize(glm::vec2(axisPoint.x - handNow.x, axisPoint.y - handNow.y));
+    dragGizmo(editor, window, scene, {handNow.x + 19 * axis.x, handNow.y + 19 * axis.y},
+        {handNow.x + 39 * axis.x, handNow.y + 39 * axis.y}, 0.0f, "Global IK X handle not found");
+    const auto moved = *TwoBoneGesture::fromPose(skeleton, chain);
+    const auto delta = moved.end() - bent.end();
+    checkChainLengths(before, moved);
+    require(delta.x > 0.05f && std::abs(delta.y) < 0.001f && std::abs(delta.z) < 0.001f,
+        "IK target did not move along global X");
+    const auto movedPose = chainPose(skeleton, chain);
+    click(editor, window, scene, poseModeButton(false));
+    require(chainPose(skeleton, chain) == movedPose, "Switching to FK replaced the solved pose");
+}
+
+void checkIkLegAndGlb(Editor& editor, SDL_Window* window, Scene& scene, ImGuiWindow& viewport, const char* path)
+{
+    auto* panel = ImGui::FindWindowByName("Pose");
+    require(panel != nullptr, "IK controls unavailable");
+    ImGui::SetWindowPos(panel, {570.0f, 170.0f});
+
+    NativeRig rig;
+    const auto thigh = rig.addBone(std::nullopt);
+    const auto shin = rig.addBone(thigh);
+    const auto foot = rig.addBone(shin);
+    rig.bone(thigh).local.translation = {0.0f, 2.0f, 0.0f};
+    rig.bone(shin).local.translation = {0.1f, -0.85f, 0.0f};
+    rig.bone(foot).local.translation = {-0.4f, -0.74f, 0.0f};
+    std::string diagnostic;
+    require(scene.setNativeRig(std::move(rig), std::nullopt, diagnostic), "Native leg setup failed");
+    scene.setPoseMode(true);
+    drawFrame(editor, window, scene);
+    click(editor, window, scene, poseModeButton(true));
+    configureFromHierarchy(editor, window, scene, 0);
+    const auto leg = scene.ikChains().front();
+    const auto& legSkeleton = scene.document()->skeleton;
+    const auto legBefore = *TwoBoneGesture::fromPose(legSkeleton, leg);
+    const auto legPose = chainPose(legSkeleton, leg);
+    auto frame = drawFrame(editor, window, scene);
+    const auto footScreen = projectGizmoPoint(viewport, frame, glm::vec4(legBefore.end(), 1));
+    moveIkMouse(editor, window, scene, footScreen, {footScreen.x + 8.0f, footScreen.y - 18.0f});
+    releaseIkMouse(editor, window, scene);
+    const auto footMoved = *TwoBoneGesture::fromPose(legSkeleton, leg);
+    checkChainLengths(legBefore, footMoved);
+    require(glm::length(legBefore.end() - footMoved.end()) > 0.1f, "Foot direct drag did not move the foot");
+    frame = drawFrame(editor, window, scene);
+    const auto poleBefore = scene.poseHistory()->ikPole(leg);
+    require(poleBefore.has_value(), "IK did not keep the pole when the foot moved");
+    const auto pole = projectGizmoPoint(viewport, frame, glm::vec4(*poleBefore, 1));
+    moveIkMouse(editor, window, scene, pole, {pole.x - 80.0f, pole.y + 28.0f});
+    releaseIkMouse(editor, window, scene);
+    const auto kneeMoved = *TwoBoneGesture::fromPose(legSkeleton, leg);
+    checkChainLengths(legBefore, kneeMoved);
+    require(glm::length(kneeMoved.end() - footMoved.end()) < 0.0001f &&
+        glm::length(kneeMoved.joint() - footMoved.joint()) > 0.1f, "Pole drag did not bend the knee in place");
+    const auto kneePose = chainPose(legSkeleton, leg);
+    const auto poleAfter = scene.poseHistory()->ikPole(leg);
+    require(poleAfter && poleAfter != poleBefore && scene.poseHistory()->undo() &&
+        scene.poseHistory()->ikPole(leg) == poleBefore && scene.poseHistory()->undo() &&
+        chainPose(legSkeleton, leg) == legPose && !scene.poseHistory()->ikPole(leg),
+        "Two gestures did not undo the leg pose");
+    require(scene.poseHistory()->redo() && scene.poseHistory()->redo() && chainPose(legSkeleton, leg) == kneePose &&
+        scene.poseHistory()->ikPole(leg) == poleAfter,
+        "Two gestures did not redo the leg pose");
+
+    drop(editor, window, path);
+    drawFrame(editor, window, scene);
+    require(scene.ikChains().empty(), "IK configuration crossed documents");
+    scene.setPoseMode(true);
+    drawFrame(editor, window, scene);
+    click(editor, window, scene, poseModeButton(true));
+    configureFromHierarchy(editor, window, scene, 1);
+    const auto imported = scene.ikChains().front();
+    const auto& importedSkeleton = scene.document()->skeleton;
+    const auto importedBefore = *TwoBoneGesture::fromPose(importedSkeleton, imported);
+    require(imported.root == 1 && imported.joint == 2 && imported.end == 3, "Imported IK chain used the wrong IDs");
+    frame = drawFrame(editor, window, scene);
+    const auto tip = projectGizmoPoint(viewport, frame, glm::vec4(importedBefore.end(), 1));
+    const auto beforeRender = render(scene, FlyCamera{}.viewMatrix());
+    moveIkMouse(editor, window, scene, tip, {tip.x - 10.0f, tip.y - 10.0f});
+    const auto after = *TwoBoneGesture::fromPose(importedSkeleton, imported);
+    checkChainLengths(importedBefore, after);
+    require(glm::length(after.end() - importedBefore.end()) > 0.1f &&
+        changedChannels(beforeRender, render(scene, FlyCamera{}.viewMatrix())) > 100,
+        "Imported IK did not deform the skinned mesh in the same frame");
+    releaseIkMouse(editor, window, scene);
+}
+
 void checkEditor(Editor& editor, SDL_Window* window, Scene& scene, const char* path, const char* invalid)
 {
     drop(editor, window, path);
@@ -399,6 +604,8 @@ void checkEditor(Editor& editor, SDL_Window* window, Scene& scene, const char* p
     history->cancel();
     require(skeleton.poseGlobal(attachment) == swordBefore, "Native attachment did not return on cancel");
     checkFkGizmos(editor, window, scene, *viewport);
+    checkIkArm(editor, window, scene, *viewport);
+    checkIkLegAndGlb(editor, window, scene, *viewport, path);
 }
 
 void checkOverlay(Scene& scene)

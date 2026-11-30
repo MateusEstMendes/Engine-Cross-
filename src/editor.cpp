@@ -31,7 +31,9 @@ void dockDocumentPanels(ImGuiID dockspace)
     }
 }
 
-void drawHierarchy(Scene& scene)
+}
+
+void Editor::drawHierarchy(Scene& scene)
 {
     const auto* document = scene.document();
     if (!document)
@@ -75,12 +77,21 @@ void drawHierarchy(Scene& scene)
             {
                 ImGui::Indent(indent);
             }
-            if (scene.isBone(node.id))
+            const bool choosing = scene.poseHistory() && poseDragDocument_ == scene.documentRevision() &&
+                ikEditor_.choosingBone();
+            if (scene.isBone(node.id) || choosing)
             {
                 ImGui::PushID(static_cast<int>(node.id));
                 if (ImGui::Selectable(node.name.c_str(), scene.selectedBone() == node.id))
                 {
-                    scene.selectBone(node.id);
+                    if (choosing)
+                    {
+                        ikEditor_.chooseBone(scene, node.id);
+                    }
+                    else
+                    {
+                        scene.selectBone(node.id);
+                    }
                 }
                 ImGui::PopID();
             }
@@ -105,6 +116,8 @@ void drawHierarchy(Scene& scene)
     ImGui::End();
 }
 
+namespace
+{
 void drawAnimationControls(Scene& scene, float deltaSeconds)
 {
     auto* player = scene.animation();
@@ -255,6 +268,7 @@ void Editor::cancelPoseDrag(PoseHistory& history)
 
 void Editor::resetPoseGizmo()
 {
+    ikEditor_.resetDrag();
     if (gizmoBone_)
     {
         ImGuizmo::Enable(false);
@@ -273,6 +287,7 @@ void Editor::drawPoseControls(Scene& scene)
     if (poseDragDocument_ != scene.documentRevision() || !history)
     {
         resetPoseGizmo();
+        ikEditor_ = {};
         if (poseDragItem_ != 0 && ImGui::GetActiveID() == poseDragItem_)
         {
             ImGui::ClearActiveID();
@@ -304,7 +319,8 @@ void Editor::drawPoseControls(Scene& scene)
             !io.KeyCtrl && !io.KeyAlt && !io.KeySuper && !io.KeyShift)
         {
             constexpr ImGuiKey keys[] = {ImGuiKey_Q, ImGuiKey_W, ImGuiKey_E, ImGuiKey_R};
-            for (int index = 0; index < 4; ++index)
+            const int toolCount = ikEditor_.enabled() ? 2 : 4;
+            for (int index = 0; index < toolCount; ++index)
             {
                 if (ImGui::IsKeyPressed(keys[index], false))
                 {
@@ -331,7 +347,13 @@ void Editor::drawPoseControls(Scene& scene)
         }
         ImGui::EndDisabled();
 
-        if (const auto bone = scene.selectedBone())
+        ikEditor_.drawModeControls(history->active());
+        const auto bone = scene.selectedBone();
+        if (ikEditor_.enabled())
+        {
+            ikEditor_.drawChainControls(scene);
+        }
+        else if (bone)
         {
             auto local = scene.document()->skeleton.poseLocal(*bone);
             ImGui::PushID(static_cast<int>(*bone));
@@ -380,10 +402,12 @@ void Editor::drawPoseControls(Scene& scene)
         for (int index = 0; index < 4; ++index)
         {
             const auto tool = static_cast<PoseTool>(index);
+            ImGui::BeginDisabled(ikEditor_.enabled() && index >= 2);
             if (ImGui::RadioButton(tools[index], poseTool_ == tool))
             {
                 poseTool_ = tool;
             }
+            ImGui::EndDisabled();
         }
         if (poseTool_ != PoseTool::Select && ImGui::RadioButton("Local", !globalPoseAxes_))
         {
@@ -422,6 +446,11 @@ bool Editor::drawPoseGizmo(Scene& scene, const glm::mat4& view, const glm::mat4&
         ImGui::GetTopMostPopupModal()))
     {
         cancelPoseDrag(*history);
+    }
+    if (ikEditor_.enabled())
+    {
+        return ikEditor_.drawViewport(scene, view, projection, origin, size, imageHovered, cameraOwnsMouse,
+            poseTool_ == PoseTool::Move, globalPoseAxes_);
     }
     if (!bone || poseTool_ == PoseTool::Select)
     {
@@ -620,7 +649,8 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
                 ImGui::Image(ImTextureRef(static_cast<ImTextureID>(viewportTarget_.colorTexture())),
                     available, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
                 const bool sceneHovered = ImGui::IsItemHovered(
-                    gizmoBone_ ? ImGuiHoveredFlags_AllowWhenBlockedByActiveItem : ImGuiHoveredFlags_None);
+                    gizmoBone_ || ikEditor_.dragging() ?
+                        ImGuiHoveredFlags_AllowWhenBlockedByActiveItem : ImGuiHoveredFlags_None);
                 // A fila do ImGui pode entregar o clique depois de o SDL já ter recebido a soltura.
                 if (sceneHovered && rightButtonDown_ && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
                 {
@@ -662,7 +692,7 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
     ImGui::End();
     ImGui::PopStyleVar();
 
-    if (!viewportDrawList && gizmoBone_)
+    if (!viewportDrawList && (gizmoBone_ || ikEditor_.dragging()))
     {
         cancelPoseDrag(*scene.poseHistory());
     }

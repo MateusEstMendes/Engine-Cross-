@@ -1,6 +1,6 @@
 #pragma once
 
-#include "skeleton.hpp"
+#include "two_bone_ik.hpp"
 
 #include <glm/vec3.hpp>
 
@@ -37,6 +37,7 @@ struct NativeRig
     std::string name = "Rig nativo";
     std::vector<NativeBone> bones;
     std::vector<NativeAttachment> attachments;
+    std::vector<TwoBoneChain> ikChains;
 
     SkeletonNodeId addBone(std::optional<SkeletonNodeId> parent);
     NativeBone& bone(SkeletonNodeId id);

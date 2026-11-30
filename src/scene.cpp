@@ -4,6 +4,7 @@
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -210,6 +211,10 @@ struct Scene::DocumentResources
             {
                 boneIds.insert(bone.id);
             }
+            auto& chains = document.native->ikChains;
+            chains.erase(std::remove_if(chains.begin(), chains.end(), [this](const TwoBoneChain& chain) {
+                return !validTwoBoneChain(document.skeleton, chain);
+            }), chains.end());
         }
         for (const auto& skin : document.skins)
         {
@@ -248,6 +253,8 @@ struct Scene::DocumentResources
     }
 
     RigDocument document;
+    std::vector<TwoBoneChain> importedIkChains;
+    std::vector<TwoBoneChain>& ikChains() { return document.native ? document.native->ikChains : importedIkChains; }
     std::vector<MeshBuffers> buffers;
     std::vector<SkinPalette> palettes;
     AnimationPlayer animation;
@@ -341,6 +348,34 @@ void Scene::setPoseMode(bool enabled)
 PoseHistory* Scene::poseHistory()
 {
     return document_ && document_->poseMode ? &document_->poseHistory : nullptr;
+}
+
+const std::vector<TwoBoneChain>& Scene::ikChains() const
+{
+    static const std::vector<TwoBoneChain> empty;
+    return document_ ? document_->ikChains() : empty;
+}
+
+bool Scene::configureIkChain(const TwoBoneChain& chain)
+{
+    if (!isBone(chain.end) || !validTwoBoneChain(document_->document.skeleton, chain))
+    {
+        return false;
+    }
+    removeIkChain(chain.end);
+    document_->ikChains().push_back(chain);
+    return true;
+}
+
+void Scene::removeIkChain(SkeletonNodeId end)
+{
+    if (document_)
+    {
+        auto& chains = document_->ikChains();
+        chains.erase(std::remove_if(chains.begin(), chains.end(), [end](const TwoBoneChain& chain) {
+            return chain.end == end;
+        }), chains.end());
+    }
 }
 
 bool Scene::isBone(SkeletonNodeId node) const

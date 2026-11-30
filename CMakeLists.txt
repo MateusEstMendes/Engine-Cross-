@@ -85,6 +85,7 @@ add_library(engine_cross_document STATIC
     src/native_rig.cpp
     src/pose_history.cpp
     src/skinning.cpp
+    src/two_bone_ik.cpp
 )
 target_include_directories(engine_cross_document PRIVATE "${cgltf_SOURCE_DIR}")
 target_link_libraries(engine_cross_document PUBLIC engine_cross_skeleton)
@@ -92,6 +93,7 @@ target_link_libraries(engine_cross_document PUBLIC engine_cross_skeleton)
 add_library(engine_cross_editor STATIC
     src/editor.cpp
     src/fly_camera.cpp
+    src/ik_editor.cpp
     src/native_editor.cpp
     src/scene.cpp
     src/viewport_target.cpp
@@ -113,6 +115,9 @@ if(BUILD_TESTING)
     add_executable(native_rig_tests tests/native_rig_tests.cpp)
     target_link_libraries(native_rig_tests PRIVATE engine_cross_document)
     add_test(NAME native_rig COMMAND native_rig_tests)
+    add_executable(two_bone_ik_tests tests/two_bone_ik_tests.cpp)
+    target_link_libraries(two_bone_ik_tests PRIVATE engine_cross_document)
+    add_test(NAME two_bone_ik COMMAND two_bone_ik_tests)
     add_executable(editor_integration tests/editor_integration.cpp)
     target_link_libraries(editor_integration PRIVATE engine_cross_editor)
     add_test(NAME editor_integration COMMAND editor_integration

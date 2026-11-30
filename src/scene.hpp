@@ -25,6 +25,9 @@ public:
     AnimationPlayer* animation();
     void setPoseMode(bool enabled);
     PoseHistory* poseHistory();
+    const std::vector<TwoBoneChain>& ikChains() const;
+    bool configureIkChain(const TwoBoneChain& chain);
+    void removeIkChain(SkeletonNodeId end);
     double updateGeometry();
     void setSkinningPath(SkinningPath path);
     bool isBone(SkeletonNodeId node) const;

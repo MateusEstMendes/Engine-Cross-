@@ -27,6 +27,14 @@ O primeiro aceite na viewport é puxar a mão para perto do ombro e ver o cotove
 
 A referência para pegar e arrastar membros é o [Ragdoll para Blender](https://github.com/ragdolldynamics/ragdoll-blender). Este marco implementa o gesto com IK analítico. Contatos, gravidade e articulação de corpo inteiro ficam para uma etapa própria.
 
+### Usar a entrega 1.3.3
+
+1. Abra **Arquivo → Braço com espada** e selecione **Modo Pose**, **IK** e **W Mover**. Arraste o círculo azul da mão na imagem. Com a cadeia selecionada, arraste um eixo do gizmo para mover o alvo em **Local** ou **Global**.
+2. Arraste o losango laranja para mudar a dobra. O pole fica na posição escolhida enquanto os pivôs da cadeia correspondem à pose do gesto. Soltar confirma uma ação para a cadeia e seu pole. **Esc** cancela, **Ctrl+Z** desfaz e **Ctrl+Y** refaz. **FK** retoma os gizmos de osso na pose resolvida.
+3. Em outro rig, use **Configurar cadeia IK** e clique na raiz, na articulação filha e na extremidade filha pela **Hierarquia**. Um nó intermediário importado pode ser usado como articulação. As cadeias ficam em memória no documento aberto.
+
+O solver mede os segmentos na pose atual ao iniciar cada gesto. A solução preserva os comprimentos no espaço do rig mesmo sob um pai com escala não uniforme. Nesse caso, a conversão de volta às matrizes locais pode incluir cisalhamento. Segmentos de comprimento zero e bases singulares ficam indisponíveis para arraste.
+
 ## Escopo técnico proposto
 
 - `W` e `E` oferecem os modos **Local** e **Global**. Para `R`, usar escala por eixo em **Local** e escala uniforme em **Global**. O `SCALE` padrão do ImGuizmo 1.10 opera em eixos locais. Escalar por eixo global um osso rotacionado pode introduzir cisalhamento na transformação local. [ImGuizmo 1.10](https://github.com/CedricGuillemet/ImGuizmo/blob/1.10/src/ImGuizmo.cpp)
