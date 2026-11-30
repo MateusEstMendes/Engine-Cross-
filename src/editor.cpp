@@ -1,4 +1,5 @@
 #include "editor.hpp"
+#include "scene.hpp"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -58,6 +59,10 @@ bool Editor::initialize(SDL_Window* window, SDL_GLContext context)
 
 void Editor::processEvent(const SDL_Event& event)
 {
+    if (event.type == SDL_EVENT_DROP_FILE && event.drop.windowID == SDL_GetWindowID(window_) && event.drop.data)
+    {
+        droppedPath_ = event.drop.data;
+    }
     camera_.processEvent(event);
     if ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
         event.button.button == SDL_BUTTON_RIGHT && event.button.windowID == SDL_GetWindowID(window_))
@@ -79,8 +84,55 @@ void Editor::beginFrame()
     ImGui::NewFrame();
 }
 
-EditorFrame Editor::draw(const Scene& scene, int pixelWidth, int pixelHeight, float deltaSeconds)
+EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float deltaSeconds)
 {
+    if (!droppedPath_.empty())
+    {
+        if (!scene.openGlb(droppedPath_, importDiagnostic_))
+        {
+            showOpenDialog_ = true;
+        }
+        droppedPath_.clear();
+    }
+    if (ImGui::BeginMainMenuBar())
+    {
+        if (ImGui::BeginMenu("Arquivo"))
+        {
+            if (ImGui::MenuItem("Abrir GLB…"))
+            {
+                showOpenDialog_ = true;
+            }
+            ImGui::EndMenu();
+        }
+        ImGui::EndMainMenuBar();
+    }
+    if (showOpenDialog_)
+    {
+        ImGui::OpenPopup("Abrir GLB");
+        showOpenDialog_ = false;
+    }
+    if (ImGui::BeginPopupModal("Abrir GLB", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        ImGui::SetNextItemWidth(460.0f);
+        const bool entered = ImGui::InputText("Caminho", openPath_.data(), openPath_.size(),
+            ImGuiInputTextFlags_EnterReturnsTrue);
+        if ((ImGui::Button("Abrir") || entered) && scene.openGlb(openPath_.data(), importDiagnostic_))
+        {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Fechar"))
+        {
+            importDiagnostic_.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        if (!importDiagnostic_.empty())
+        {
+            ImGui::TextUnformatted(importDiagnostic_.c_str());
+        }
+        ImGui::EndPopup();
+    }
+
     const ImGuiID dockspace = ImGui::DockSpaceOverViewport();
     ImGuizmo::BeginFrame();
 

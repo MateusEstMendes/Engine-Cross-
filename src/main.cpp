@@ -64,7 +64,7 @@ bool initializeOpenGl()
     return true;
 }
 
-int runFrameLoop(SDL_Window* window, Editor& editor, const Scene& scene, Clock::time_point startupTime,
+int runFrameLoop(SDL_Window* window, Editor& editor, Scene& scene, Clock::time_point startupTime,
     bool benchmarkMode)
 {
     const SDL_WindowID windowId = SDL_GetWindowID(window);
@@ -178,9 +178,10 @@ int main(int argc, char** argv)
 {
     const auto startupTime = Clock::now();
     const bool benchmarkMode = argc == 2 && SDL_strcmp(argv[1], "--benchmark") == 0;
-    if (argc > 1 && !benchmarkMode)
+    const bool openMode = argc == 3 && SDL_strcmp(argv[1], "--open") == 0;
+    if (argc > 1 && !benchmarkMode && !openMode)
     {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Uso: EngineCross [--benchmark]");
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Uso: EngineCross [--benchmark | --open arquivo.glb]");
         return 1;
     }
 #ifndef ENGINE_CROSS_RELEASE
@@ -259,6 +260,12 @@ int main(int argc, char** argv)
     Scene scene;
     if (!scene.initialize())
     {
+        return 1;
+    }
+    std::string diagnostic;
+    if (openMode && !scene.openGlb(argv[2], diagnostic))
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", diagnostic.c_str());
         return 1;
     }
 

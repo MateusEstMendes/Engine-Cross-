@@ -4,6 +4,8 @@
 #include "viewport_target.hpp"
 
 #include <SDL3/SDL_video.h>
+#include <array>
+#include <string>
 
 union SDL_Event;
 
@@ -27,7 +29,7 @@ public:
     bool initialize(SDL_Window* window, SDL_GLContext context);
     void processEvent(const SDL_Event& event);
     void beginFrame();
-    EditorFrame draw(const Scene& scene, int pixelWidth, int pixelHeight, float deltaSeconds);
+    EditorFrame draw(Scene& scene, int pixelWidth, int pixelHeight, float deltaSeconds);
 
 private:
     SDL_Window* window_ = nullptr;
@@ -37,4 +39,8 @@ private:
     bool platformStarted_ = false;
     bool rendererStarted_ = false;
     bool rightButtonDown_ = false;
+    std::array<char, 4096> openPath_{};
+    std::string droppedPath_;
+    std::string importDiagnostic_;
+    bool showOpenDialog_ = false;
 };

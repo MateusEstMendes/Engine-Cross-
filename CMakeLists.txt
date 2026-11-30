@@ -37,7 +37,12 @@ FetchContent_Declare(imguizmo
     GIT_SHALLOW TRUE
     SOURCE_SUBDIR src
 )
-FetchContent_MakeAvailable(SDL3 glm imgui imguizmo)
+FetchContent_Declare(cgltf
+    GIT_REPOSITORY https://github.com/jkuhlmann/cgltf.git
+    GIT_TAG v1.15
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(SDL3 glm imgui imguizmo cgltf)
 
 if(MINGW)
     # O windres divide caminhos de inclusão com espaços. O recurso da SDL3
@@ -73,6 +78,10 @@ add_library(engine_cross_skeleton STATIC src/skeleton.cpp)
 target_include_directories(engine_cross_skeleton PUBLIC src)
 target_link_libraries(engine_cross_skeleton PUBLIC glm::glm)
 
+add_library(engine_cross_document STATIC src/glb_import.cpp)
+target_include_directories(engine_cross_document PRIVATE "${cgltf_SOURCE_DIR}")
+target_link_libraries(engine_cross_document PUBLIC engine_cross_skeleton)
+
 add_executable(EngineCross
     src/main.cpp
     src/benchmark.cpp
@@ -82,11 +91,14 @@ add_executable(EngineCross
     src/viewport_target.cpp
 )
 target_compile_definitions(EngineCross PRIVATE $<$<CONFIG:Release>:ENGINE_CROSS_RELEASE>)
-target_link_libraries(EngineCross PRIVATE SDL3::SDL3 glm::glm imguizmo glad engine_cross_skeleton)
+target_link_libraries(EngineCross PRIVATE SDL3::SDL3 glm::glm imguizmo glad engine_cross_document)
 
 include(CTest)
 if(BUILD_TESTING)
     add_executable(skeleton_tests tests/skeleton_tests.cpp)
     target_link_libraries(skeleton_tests PRIVATE engine_cross_skeleton)
     add_test(NAME skeleton_pose COMMAND skeleton_tests)
+    add_executable(glb_tests tests/glb_tests.cpp)
+    target_link_libraries(glb_tests PRIVATE engine_cross_document)
+    add_test(NAME glb_import COMMAND glb_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/ribbon.glb")
 endif()

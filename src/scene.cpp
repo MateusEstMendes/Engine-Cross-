@@ -4,9 +4,12 @@
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <glm/gtc/matrix_inverse.hpp>
 
 #include <array>
 #include <cstddef>
+#include <stdexcept>
+#include <utility>
 
 namespace
 {
@@ -42,11 +45,56 @@ void main()
 }
 )";
 
-struct Vertex
+using Vertex = RigVertex;
+
+void bindVertices(GLuint buffer)
 {
-    glm::vec3 position;
-    glm::vec3 normal;
-};
+    glBindBuffer(GL_ARRAY_BUFFER, buffer);
+    glVertexAttribPointer(positionAttribute, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+        reinterpret_cast<const void*>(offsetof(Vertex, position)));
+    glVertexAttribPointer(normalAttribute, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+        reinterpret_cast<const void*>(offsetof(Vertex, normal)));
+}
+
+std::vector<Vertex> restVertices(const RigDocument& document, const RigMesh& mesh)
+{
+    auto vertices = mesh.vertices;
+    if (!mesh.skin)
+    {
+        const auto& transform = document.skeleton.restGlobal(mesh.node);
+        const auto normals = glm::inverseTranspose(glm::mat3(transform));
+        for (auto& vertex : vertices)
+        {
+            vertex.position = glm::vec3(transform * glm::vec4(vertex.position, 1.0f));
+            vertex.normal = normals * vertex.normal;
+        }
+        return vertices;
+    }
+
+    // A matriz global do osso leva o vértice diretamente ao espaço da cena.
+    std::vector<glm::mat4> palette;
+    for (const auto& joint : document.skins[*mesh.skin])
+    {
+        palette.push_back(document.skeleton.restGlobal(joint.node) * joint.inverseBind);
+    }
+    for (std::size_t index = 0; index < vertices.size(); ++index)
+    {
+        glm::mat4 transform(0.0f);
+        const auto& influence = mesh.influences[index];
+        for (std::size_t slot = 0; slot < influence.weights.size(); ++slot)
+        {
+            transform += palette[influence.joints[slot]] * influence.weights[slot];
+        }
+        auto& vertex = vertices[index];
+        vertex.position = glm::vec3(transform * glm::vec4(vertex.position, 1.0f));
+        const glm::mat3 linear(transform);
+        if (glm::determinant(linear) != 0.0f)
+        {
+            vertex.normal = glm::inverseTranspose(linear) * vertex.normal;
+        }
+    }
+    return vertices;
+}
 
 struct SceneMesh
 {
@@ -183,6 +231,34 @@ GLuint createProgram()
 }
 }
 
+struct Scene::DocumentResources
+{
+    struct MeshBuffers
+    {
+        GLuint vertices = 0;
+        GLuint indices = 0;
+    };
+
+    explicit DocumentResources(RigDocument source) : document(std::move(source)), buffers(document.meshes.size())
+    {
+    }
+
+    ~DocumentResources()
+    {
+        // A cena destrói os buffers enquanto o contexto ainda está ativo.
+        for (const MeshBuffers& mesh : buffers)
+        {
+            const GLuint names[]{mesh.vertices, mesh.indices};
+            glDeleteBuffers(2, names);
+        }
+    }
+
+    RigDocument document;
+    std::vector<MeshBuffers> buffers;
+};
+
+Scene::Scene() = default;
+
 Scene::~Scene()
 {
     const GLuint buffers[]{vertexBuffer_, indexBuffer_};
@@ -191,6 +267,51 @@ Scene::~Scene()
     {
         glDeleteProgram(program_);
     }
+}
+
+bool Scene::openGlb(const std::string& path, std::string& diagnostic)
+{
+    try
+    {
+        replaceDocument(importGlb(std::filesystem::u8path(path)));
+        diagnostic.clear();
+        return true;
+    }
+    catch (const std::exception& error)
+    {
+        diagnostic = error.what();
+        return false;
+    }
+}
+
+const RigDocument* Scene::document() const
+{
+    return document_ ? &document_->document : nullptr;
+}
+
+void Scene::replaceDocument(RigDocument document)
+{
+    auto candidate = std::make_unique<DocumentResources>(std::move(document));
+    for (std::size_t index = 0; index < candidate->buffers.size(); ++index)
+    {
+        auto& buffers = candidate->buffers[index];
+        const auto& mesh = candidate->document.meshes[index];
+        const auto vertices = restVertices(candidate->document, mesh);
+        glGenBuffers(1, &buffers.vertices);
+        glGenBuffers(1, &buffers.indices);
+        glBindBuffer(GL_ARRAY_BUFFER, buffers.vertices);
+        glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Vertex), vertices.data(), GL_STATIC_DRAW);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers.indices);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.indices.size() * sizeof(std::uint32_t),
+            mesh.indices.data(), GL_STATIC_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+        if (glGetError() != GL_NO_ERROR || !buffers.vertices || !buffers.indices)
+        {
+            throw std::runtime_error("Falha ao carregar a malha no OpenGL.");
+        }
+    }
+    document_ = std::move(candidate);
 }
 
 bool Scene::initialize()
@@ -245,21 +366,32 @@ void Scene::draw(const glm::mat4& view, int pixelWidth, int pixelHeight) const
 
     glUseProgram(program_);
     glUniformMatrix4fv(viewProjectionLocation_, 1, GL_FALSE, glm::value_ptr(viewProjection));
-    glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer_);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer_);
     glEnableVertexAttribArray(positionAttribute);
     glEnableVertexAttribArray(normalAttribute);
-    glVertexAttribPointer(positionAttribute, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-        reinterpret_cast<const void*>(offsetof(Vertex, position)));
-    glVertexAttribPointer(normalAttribute, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-        reinterpret_cast<const void*>(offsetof(Vertex, normal)));
+    bindVertices(vertexBuffer_);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer_);
 
-    const auto cubeIndexOffset = gridIndexCount * sizeof(GLushort);
-    glUniform3f(surfaceColorLocation_, 0.94f, 0.55f, 0.25f);
-    glDrawElements(GL_TRIANGLES, cubeIndexCount, GL_UNSIGNED_SHORT,
-        reinterpret_cast<const void*>(cubeIndexOffset));
+    if (!document_)
+    {
+        const auto cubeIndexOffset = gridIndexCount * sizeof(GLushort);
+        glUniform3f(surfaceColorLocation_, 0.94f, 0.55f, 0.25f);
+        glDrawElements(GL_TRIANGLES, cubeIndexCount, GL_UNSIGNED_SHORT,
+            reinterpret_cast<const void*>(cubeIndexOffset));
+    }
     glUniform3f(surfaceColorLocation_, 0.32f, 0.39f, 0.48f);
     glDrawElements(GL_LINES, gridIndexCount, GL_UNSIGNED_SHORT, nullptr);
+    if (document_)
+    {
+        for (std::size_t index = 0; index < document_->buffers.size(); ++index)
+        {
+            const auto& buffers = document_->buffers[index];
+            const auto& mesh = document_->document.meshes[index];
+            bindVertices(buffers.vertices);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers.indices);
+            glUniform3fv(surfaceColorLocation_, 1, glm::value_ptr(mesh.color));
+            glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(mesh.indices.size()), GL_UNSIGNED_INT, nullptr);
+        }
+    }
 
     glDisableVertexAttribArray(normalAttribute);
     glDisableVertexAttribArray(positionAttribute);
