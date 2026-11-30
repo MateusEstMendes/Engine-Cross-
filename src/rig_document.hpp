@@ -1,6 +1,6 @@
 #pragma once
 
-#include "skeleton.hpp"
+#include "animation.hpp"
 
 #include <glm/vec3.hpp>
 
@@ -42,6 +42,7 @@ struct RigDocument
     Skeleton skeleton;
     std::vector<std::vector<RigJoint>> skins;
     std::vector<RigMesh> meshes;
+    std::vector<AnimationClip> clips;
 };
 
 RigDocument importGlb(const std::filesystem::path& path);

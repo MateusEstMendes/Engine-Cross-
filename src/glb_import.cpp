@@ -6,6 +6,7 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <limits>
@@ -222,6 +223,99 @@ RigMesh readPrimitive(const cgltf_data& data, const cgltf_node& node, const cglt
     return mesh;
 }
 
+std::vector<AnimationClip> readAnimations(const cgltf_data& data, const std::vector<const cgltf_node*>& active)
+{
+    std::vector<bool> sceneMembership(data.nodes_count);
+    for (const auto* node : active)
+    {
+        sceneMembership[nodeId(data, node)] = true;
+    }
+    std::vector<AnimationClip> clips;
+    for (std::size_t animationIndex = 0; animationIndex < data.animations_count; ++animationIndex)
+    {
+        const auto& animation = data.animations[animationIndex];
+        AnimationClip clip{animation.name ? animation.name : "Clipe " + std::to_string(animationIndex + 1), 0.0f, {}};
+        std::unordered_map<SkeletonNodeId, std::size_t> trackIndices;
+        for (std::size_t index = 0; index < animation.channels_count; ++index)
+        {
+            const auto& channel = animation.channels[index];
+            if (!channel.target_node || !sceneMembership[nodeId(data, channel.target_node)])
+            {
+                continue;
+            }
+            const auto& node = *channel.target_node;
+            require(!node.has_matrix && channel.sampler, "Canal de animação com nó matricial ou sem sampler.");
+            AnimationProperty property;
+            switch (channel.target_path)
+            {
+            case cgltf_animation_path_type_translation: property = AnimationProperty::Translation; break;
+            case cgltf_animation_path_type_rotation: property = AnimationProperty::Rotation; break;
+            case cgltf_animation_path_type_scale: property = AnimationProperty::Scale; break;
+            default: throw std::runtime_error("A animação precisa usar canais de translação, rotação ou escala.");
+            }
+            const auto id = nodeId(data, &node);
+            const auto entry = trackIndices.emplace(id, clip.tracks.size());
+            if (entry.second)
+            {
+                clip.tracks.push_back({id, glm::make_vec3(node.translation), glm::make_vec4(node.rotation),
+                    glm::make_vec3(node.scale)});
+            }
+            auto& destination = clip.tracks[entry.first->second].curves[static_cast<std::size_t>(property)];
+            require(!destination, "O clipe contém dois canais para a mesma propriedade do nó.");
+
+            const auto& sampler = *channel.sampler;
+            const auto* times = sampler.input;
+            const auto* values = sampler.output;
+            AnimationInterpolation interpolation;
+            switch (sampler.interpolation)
+            {
+            case cgltf_interpolation_type_step: interpolation = AnimationInterpolation::Step; break;
+            case cgltf_interpolation_type_linear: interpolation = AnimationInterpolation::Linear; break;
+            case cgltf_interpolation_type_cubic_spline: interpolation = AnimationInterpolation::CubicSpline; break;
+            default: throw std::runtime_error("Interpolação de animação incompatível.");
+            }
+            const bool cubic = interpolation == AnimationInterpolation::CubicSpline;
+            const bool rotation = property == AnimationProperty::Rotation;
+            const std::size_t components = rotation ? 4 : 3;
+            require(times && values && times->type == cgltf_type_scalar &&
+                times->component_type == cgltf_component_type_r_32f &&
+                values->component_type == cgltf_component_type_r_32f &&
+                values->type == (rotation ? cgltf_type_vec4 : cgltf_type_vec3) &&
+                values->count == times->count * (cubic ? 3 : 1) && (!cubic || times->count >= 2),
+                "Accessors de animação inválidos.");
+            AnimationCurve curve{interpolation, {}};
+            curve.keys.reserve(times->count);
+            for (std::size_t keyIndex = 0; keyIndex < times->count; ++keyIndex)
+            {
+                AnimationKey key{};
+                readFloats(*times, keyIndex, &key.time, 1);
+                require(key.time >= 0.0f && (curve.keys.empty() || key.time > curve.keys.back().time),
+                    "Os tempos do clipe precisam estar em ordem crescente.");
+                if (cubic)
+                {
+                    readFloats(*values, keyIndex * 3, glm::value_ptr(key.inTangent), components);
+                    readFloats(*values, keyIndex * 3 + 1, glm::value_ptr(key.value), components);
+                    readFloats(*values, keyIndex * 3 + 2, glm::value_ptr(key.outTangent), components);
+                }
+                else
+                {
+                    readFloats(*values, keyIndex, glm::value_ptr(key.value), components);
+                }
+                require(!rotation || std::abs(glm::dot(key.value, key.value) - 1.0f) <= 0.01f,
+                    "Quaternion inválido no clipe.");
+                curve.keys.push_back(key);
+            }
+            clip.duration = std::max(clip.duration, curve.keys.back().time);
+            destination = std::move(curve);
+        }
+        if (!clip.tracks.empty())
+        {
+            clips.push_back(std::move(clip));
+        }
+    }
+    return clips;
+}
+
 void validateGlb(cgltf_data& data, const cgltf_options& options)
 {
     require(data.file_type == cgltf_file_type_glb, "Use um arquivo GLB 2.0.");
@@ -281,7 +375,8 @@ RigDocument importGlb(const std::filesystem::path& path)
     const auto* scene = data->scene ? data->scene : data->scenes;
     require(scene && data->scenes_count, "O GLB não contém cenas.");
     const auto active = sceneNodes(*scene);
-    RigDocument document{path.filename().u8string(), Skeleton(readHierarchy(*data, active)), {}, {}};
+    RigDocument document{path.filename().u8string(), Skeleton(readHierarchy(*data, active)), {}, {},
+        readAnimations(*data, active)};
     document.skins.resize(data->skins_count);
     for (const cgltf_node* node : active)
     {

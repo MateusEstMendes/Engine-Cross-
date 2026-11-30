@@ -239,7 +239,8 @@ struct Scene::DocumentResources
         GLuint indices = 0;
     };
 
-    explicit DocumentResources(RigDocument source) : document(std::move(source)), buffers(document.meshes.size())
+    explicit DocumentResources(RigDocument source)
+        : document(std::move(source)), buffers(document.meshes.size()), animation(document.skeleton, document.clips)
     {
     }
 
@@ -255,6 +256,7 @@ struct Scene::DocumentResources
 
     RigDocument document;
     std::vector<MeshBuffers> buffers;
+    AnimationPlayer animation;
 };
 
 Scene::Scene() = default;
@@ -287,6 +289,11 @@ bool Scene::openGlb(const std::string& path, std::string& diagnostic)
 const RigDocument* Scene::document() const
 {
     return document_ ? &document_->document : nullptr;
+}
+
+AnimationPlayer* Scene::animation()
+{
+    return document_ && !document_->document.clips.empty() ? &document_->animation : nullptr;
 }
 
 void Scene::replaceDocument(RigDocument document)

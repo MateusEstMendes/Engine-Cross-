@@ -18,6 +18,7 @@ public:
     bool initialize();
     bool openGlb(const std::string& path, std::string& diagnostic);
     const RigDocument* document() const;
+    AnimationPlayer* animation();
     void draw(const glm::mat4& view, int pixelWidth, int pixelHeight) const;
 
 private:

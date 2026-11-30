@@ -9,6 +9,70 @@
 
 #include <cmath>
 
+namespace
+{
+void drawAnimationControls(Scene& scene, float deltaSeconds)
+{
+    auto* player = scene.animation();
+    if (!player)
+    {
+        return;
+    }
+    player->update(deltaSeconds);
+    const auto& clips = scene.document()->clips;
+    ImGui::SetNextWindowSize(ImVec2(340.0f, 120.0f), ImGuiCond_FirstUseEver);
+    const auto* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 350.0f,
+        viewport->WorkPos.y + 10.0f), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Animação"))
+    {
+        if (ImGui::BeginCombo("Clipe", clips[player->selected()].name.c_str()))
+        {
+            for (std::size_t index = 0; index < clips.size(); ++index)
+            {
+                ImGui::PushID(static_cast<int>(index));
+                const bool selected = index == player->selected();
+                if (ImGui::Selectable(clips[index].name.c_str(), selected))
+                {
+                    player->select(index);
+                }
+                if (selected)
+                {
+                    ImGui::SetItemDefaultFocus();
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::Button(player->playing() ? "Pausar" : "Reproduzir"))
+        {
+            if (player->playing())
+            {
+                player->pause();
+            }
+            else
+            {
+                player->play();
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Voltar ao início"))
+        {
+            player->pause();
+            player->seek(0.0f);
+        }
+        ImGui::SameLine();
+        ImGui::Checkbox("Repetir", &player->looping);
+        float time = player->time();
+        if (ImGui::SliderFloat("Tempo", &time, 0.0f, clips[player->selected()].duration, "%.2f s"))
+        {
+            player->seek(time);
+        }
+    }
+    ImGui::End();
+}
+}
+
 Editor::~Editor()
 {
     if (rendererStarted_)
@@ -135,6 +199,8 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
 
     const ImGuiID dockspace = ImGui::DockSpaceOverViewport();
     ImGuizmo::BeginFrame();
+    // A pose é amostrada antes de desenhar a viewport.
+    drawAnimationControls(scene, deltaSeconds);
 
     ImGui::SetNextWindowDockID(dockspace, ImGuiCond_FirstUseEver);
     ImDrawList* viewportDrawList = nullptr;
