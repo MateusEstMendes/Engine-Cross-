@@ -9,6 +9,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
 include(FetchContent)
+find_package(OpenGL REQUIRED)
 
 set(SDL_SHARED ON)
 set(SDL_STATIC OFF)
@@ -55,10 +56,10 @@ add_library(imgui STATIC
     "${imgui_SOURCE_DIR}/imgui_tables.cpp"
     "${imgui_SOURCE_DIR}/imgui_widgets.cpp"
     "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp"
-    "${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp"
+    "${imgui_SOURCE_DIR}/backends/imgui_impl_opengl2.cpp"
 )
 target_include_directories(imgui PUBLIC "${imgui_SOURCE_DIR}")
-target_link_libraries(imgui PRIVATE SDL3::SDL3 ${CMAKE_DL_LIBS})
+target_link_libraries(imgui PRIVATE SDL3::SDL3 OpenGL::GL)
 
 # Compila o gizmo 3D com a mesma versão do ImGui.
 add_library(imguizmo STATIC "${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp")
@@ -68,5 +69,10 @@ target_link_libraries(imguizmo PUBLIC imgui)
 add_library(glad STATIC third_party/glad/src/gl.c)
 target_include_directories(glad PUBLIC third_party/glad/include)
 
-add_executable(EngineCross src/main.cpp src/scene.cpp)
+add_executable(EngineCross
+    src/main.cpp
+    src/editor.cpp
+    src/scene.cpp
+    src/viewport_target.cpp
+)
 target_link_libraries(EngineCross PRIVATE SDL3::SDL3 glm::glm imguizmo glad)

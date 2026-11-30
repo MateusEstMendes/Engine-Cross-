@@ -1,3 +1,4 @@
+#include "editor.hpp"
 #include "scene.hpp"
 
 #include <SDL3/SDL.h>
@@ -59,18 +60,10 @@ bool initializeOpenGl()
         return false;
     }
 
-    GLint depthBits = 0;
-    glGetIntegerv(GL_DEPTH_BITS, &depthBits);
-    if (depthBits < 16)
-    {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Buffer de profundidade insuficiente: %d bits", depthBits);
-        return false;
-    }
-
     return true;
 }
 
-int runFrameLoop(SDL_Window* window, const Scene& scene, Clock::time_point startupTime)
+int runFrameLoop(SDL_Window* window, Editor& editor, const Scene& scene, Clock::time_point startupTime)
 {
     const SDL_WindowID windowId = SDL_GetWindowID(window);
     bool waitForEvents = false;
@@ -87,6 +80,7 @@ int runFrameLoop(SDL_Window* window, const Scene& scene, Clock::time_point start
         SDL_Event event;
         while (SDL_PollEvent(&event))
         {
+            editor.processEvent(event);
             if (event.type == SDL_EVENT_QUIT ||
                 (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == windowId))
             {
@@ -112,16 +106,17 @@ int runFrameLoop(SDL_Window* window, const Scene& scene, Clock::time_point start
         {
             continue;
         }
+        editor.beginFrame();
 
         // Desenho.
-        scene.draw(pixelWidth, pixelHeight);
+        const bool sceneDrawn = editor.draw(scene, pixelWidth, pixelHeight);
 
         // Apresentação.
         if (!SDL_GL_SwapWindow(window))
         {
             return reportSdlError("SDL_GL_SwapWindow");
         }
-        if (!firstFramePresented)
+        if (!firstFramePresented && sceneDrawn)
         {
             const auto startupMilliseconds =
                 std::chrono::duration<double, std::milli>(Clock::now() - startupTime).count();
@@ -135,7 +130,7 @@ int runFrameLoop(SDL_Window* window, const Scene& scene, Clock::time_point start
 int main(int, char**)
 {
     const auto startupTime = Clock::now();
-    // A ordem de declaração libera a cena, o contexto, a janela e então a SDL.
+    // O editor e a cena liberam recursos antes do contexto OpenGL, da janela e da SDL.
     const SdlSession sdl;
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
@@ -144,8 +139,7 @@ int main(int, char**)
 
     if (!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2) ||
         !SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1) ||
-        !SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1) ||
-        !SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 16))
+        !SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1))
     {
         return reportSdlError("SDL_GL_SetAttribute");
     }
@@ -173,5 +167,11 @@ int main(int, char**)
         return 1;
     }
 
-    return runFrameLoop(window.get(), scene, startupTime);
+    Editor editor;
+    if (!editor.initialize(window.get(), context.get()))
+    {
+        return 1;
+    }
+
+    return runFrameLoop(window.get(), editor, scene, startupTime);
 }
