@@ -69,6 +69,10 @@ target_link_libraries(imguizmo PUBLIC imgui)
 add_library(glad STATIC third_party/glad/src/gl.c)
 target_include_directories(glad PUBLIC third_party/glad/include)
 
+add_library(engine_cross_skeleton STATIC src/skeleton.cpp)
+target_include_directories(engine_cross_skeleton PUBLIC src)
+target_link_libraries(engine_cross_skeleton PUBLIC glm::glm)
+
 add_executable(EngineCross
     src/main.cpp
     src/benchmark.cpp
@@ -78,4 +82,11 @@ add_executable(EngineCross
     src/viewport_target.cpp
 )
 target_compile_definitions(EngineCross PRIVATE $<$<CONFIG:Release>:ENGINE_CROSS_RELEASE>)
-target_link_libraries(EngineCross PRIVATE SDL3::SDL3 glm::glm imguizmo glad)
+target_link_libraries(EngineCross PRIVATE SDL3::SDL3 glm::glm imguizmo glad engine_cross_skeleton)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(skeleton_tests tests/skeleton_tests.cpp)
+    target_link_libraries(skeleton_tests PRIVATE engine_cross_skeleton)
+    add_test(NAME skeleton_pose COMMAND skeleton_tests)
+endif()
