@@ -1,7 +1,6 @@
 #include "scene.hpp"
 
 #include <SDL3/SDL.h>
-#include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -205,6 +204,13 @@ struct Scene::DocumentResources
         : document(std::move(source)), buffers(document.meshes.size()), palettes(document.skins.size()),
           animation(document.skeleton, document.clips)
     {
+        for (const auto& skin : document.skins)
+        {
+            for (const auto& joint : skin)
+            {
+                boneIds.insert(joint.node);
+            }
+        }
     }
 
     ~DocumentResources()
@@ -239,6 +245,9 @@ struct Scene::DocumentResources
     std::vector<SkinPalette> palettes;
     AnimationPlayer animation;
     std::optional<std::uint64_t> uploadedRevision;
+    std::unordered_set<SkeletonNodeId> boneIds;
+    std::vector<BoneWire> boneWires;
+    std::optional<SkeletonNodeId> selectedBone;
 };
 
 Scene::Scene() = default;
@@ -276,6 +285,38 @@ const RigDocument* Scene::document() const
 AnimationPlayer* Scene::animation()
 {
     return document_ && !document_->document.clips.empty() ? &document_->animation : nullptr;
+}
+
+bool Scene::isBone(SkeletonNodeId node) const
+{
+    return document_ && document_->boneIds.count(node);
+}
+
+std::optional<SkeletonNodeId> Scene::selectedBone() const
+{
+    return document_ ? document_->selectedBone : std::nullopt;
+}
+
+void Scene::selectBone(std::optional<SkeletonNodeId> bone)
+{
+    if (document_ && (!bone || isBone(*bone)))
+    {
+        document_->selectedBone = bone;
+    }
+}
+
+void Scene::updateBoneWires()
+{
+    if (document_)
+    {
+        buildBoneWires(document_->document.skeleton, document_->boneIds, document_->boneWires);
+    }
+}
+
+const std::vector<BoneWire>& Scene::boneWires() const
+{
+    static const std::vector<BoneWire> empty;
+    return document_ ? document_->boneWires : empty;
 }
 
 void Scene::setSkinningPath(SkinningPath path)
@@ -378,9 +419,7 @@ bool Scene::initialize()
 
 void Scene::draw(const glm::mat4& view, int pixelWidth, int pixelHeight) const
 {
-    const float aspectRatio = static_cast<float>(pixelWidth) / static_cast<float>(pixelHeight);
-    const glm::mat4 projection = glm::perspective(glm::radians(45.0f), aspectRatio, 0.1f, 50.0f);
-    const glm::mat4 viewProjection = projection * view;
+    const glm::mat4 viewProjection = sceneViewProjection(view, pixelWidth, pixelHeight);
 
     glViewport(0, 0, pixelWidth, pixelHeight);
     glEnable(GL_DEPTH_TEST);
@@ -429,4 +468,40 @@ void Scene::draw(const glm::mat4& view, int pixelWidth, int pixelHeight) const
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glUseProgram(0);
+
+    if (!boneWires().empty())
+    {
+        // Preserva a cor da malha e resolve a profundidade somente entre ossos.
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TRANSFORM_BIT);
+        glDisable(GL_TEXTURE_2D);
+        glMatrixMode(GL_PROJECTION);
+        glPushMatrix();
+        glLoadMatrixf(glm::value_ptr(viewProjection));
+        glMatrixMode(GL_MODELVIEW);
+        glPushMatrix();
+        glLoadIdentity();
+        glBegin(GL_LINES);
+        for (const auto& wire : boneWires())
+        {
+            if (selectedBone() == wire.id)
+            {
+                glColor3f(1.0f, 0.75f, 0.18f);
+            }
+            else
+            {
+                glColor3f(0.62f, 0.88f, 1.0f);
+            }
+            for (const auto& edge : boneEdges)
+            {
+                glVertex3fv(glm::value_ptr(wire.points[edge[0]]));
+                glVertex3fv(glm::value_ptr(wire.points[edge[1]]));
+            }
+        }
+        glEnd();
+        glPopMatrix();
+        glMatrixMode(GL_PROJECTION);
+        glPopMatrix();
+        glPopAttrib();
+    }
 }

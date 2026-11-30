@@ -3,14 +3,104 @@
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <backends/imgui_impl_opengl2.h>
 #include <backends/imgui_impl_sdl3.h>
 #include <ImGuizmo.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace
 {
+void dockDocumentPanels(ImGuiID dockspace)
+{
+    ImGuiID center = dockspace;
+    const ImGuiID sidebar = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.32f, nullptr, &center);
+    if (sidebar)
+    {
+        ImGuiID hierarchy = sidebar;
+        const ImGuiID animation = ImGui::DockBuilderSplitNode(hierarchy, ImGuiDir_Down, 0.40f, nullptr, &hierarchy);
+        ImGui::DockBuilderDockWindow("Hierarquia", hierarchy);
+        ImGui::DockBuilderDockWindow("Animação", animation);
+        ImGui::DockBuilderFinish(dockspace);
+    }
+}
+
+void drawHierarchy(Scene& scene)
+{
+    const auto* document = scene.document();
+    if (!document)
+    {
+        return;
+    }
+    if (ImGui::Begin("Hierarquia"))
+    {
+        ImGui::TextUnformatted(document->name.c_str());
+        const auto& nodes = document->skeleton.nodes();
+        std::unordered_map<SkeletonNodeId, std::vector<const SkeletonNode*>> children;
+        std::vector<const SkeletonNode*> roots;
+        for (const auto& node : nodes)
+        {
+            if (node.parent)
+            {
+                children[*node.parent].push_back(&node);
+            }
+            else
+            {
+                roots.push_back(&node);
+            }
+        }
+        struct Row
+        {
+            const SkeletonNode* node;
+            int depth;
+        };
+        std::vector<Row> rows;
+        for (auto root = roots.rbegin(); root != roots.rend(); ++root)
+        {
+            rows.push_back({*root, 0});
+        }
+        while (!rows.empty())
+        {
+            const auto row = rows.back();
+            rows.pop_back();
+            const auto& node = *row.node;
+            const float indent = row.depth * ImGui::GetStyle().IndentSpacing;
+            if (indent > 0.0f)
+            {
+                ImGui::Indent(indent);
+            }
+            if (scene.isBone(node.id))
+            {
+                ImGui::PushID(static_cast<int>(node.id));
+                if (ImGui::Selectable(node.name.c_str(), scene.selectedBone() == node.id))
+                {
+                    scene.selectBone(node.id);
+                }
+                ImGui::PopID();
+            }
+            else
+            {
+                ImGui::TextDisabled("%s", node.name.c_str());
+            }
+            if (indent > 0.0f)
+            {
+                ImGui::Unindent(indent);
+            }
+            const auto branch = children.find(node.id);
+            if (branch != children.end())
+            {
+                for (auto child = branch->second.rbegin(); child != branch->second.rend(); ++child)
+                {
+                    rows.push_back({*child, row.depth + 1});
+                }
+            }
+        }
+    }
+    ImGui::End();
+}
+
 void drawAnimationControls(Scene& scene, float deltaSeconds)
 {
     auto* player = scene.animation();
@@ -198,10 +288,17 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
     }
 
     const ImGuiID dockspace = ImGui::DockSpaceOverViewport();
+    if (scene.document() && !documentLayoutCreated_)
+    {
+        dockDocumentPanels(dockspace);
+        documentLayoutCreated_ = true;
+    }
     ImGuizmo::BeginFrame();
     // A pose é amostrada antes de desenhar a viewport.
     drawAnimationControls(scene, deltaSeconds);
     scene.updateGeometry();
+    drawHierarchy(scene);
+    scene.updateBoneWires();
 
     ImGui::SetNextWindowDockID(dockspace, ImGuiCond_FirstUseEver);
     ImDrawList* viewportDrawList = nullptr;
@@ -233,7 +330,20 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
                     camera_.adjustSpeed(wheelSteps);
                 }
                 camera_.update(deltaSeconds);
-                viewportTarget_.draw(scene, camera_.viewMatrix());
+                const auto view = camera_.viewMatrix();
+                // Só aceita cliques na imagem e fora da captura com o botão direito.
+                if (!scene.boneWires().empty() && sceneHovered && !rightButtonDown_ && !camera_.isCaptured() &&
+                    ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+                {
+                    const ImVec2 origin = ImGui::GetItemRectMin();
+                    const ImVec2 mouse = ImGui::GetIO().MousePos;
+                    const glm::vec2 pixels(textureWidth, textureHeight);
+                    const glm::vec2 ratio = pixels / glm::vec2(available.x, available.y);
+                    const glm::vec2 cursor = glm::vec2(mouse.x - origin.x, mouse.y - origin.y) * ratio;
+                    scene.selectBone(pickBone(scene.boneWires(), sceneViewProjection(view, textureWidth, textureHeight),
+                        cursor, pixels, 8.0f * std::max(ratio.x, ratio.y)));
+                }
+                viewportTarget_.draw(scene, view);
                 if (ImGui::IsItemVisible())
                 {
                     viewportDrawList = ImGui::GetWindowDrawList();

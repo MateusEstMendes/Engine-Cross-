@@ -1,4 +1,5 @@
 #include "rig_document.hpp"
+#include "bone_overlay.hpp"
 #include "skinning.hpp"
 
 #include <glm/geometric.hpp>
@@ -88,6 +89,28 @@ void checkSkinning(RigDocument& document)
     expectNear(glm::length(tip - hilt), 1.0f);
     expectNear(tip.y, 0.8f + std::sin(angle));
 }
+
+void checkBonePicking()
+{
+    glm::mat4 farPose(1.0f);
+    farPose[3] = glm::vec4(0.25f, 0.25f, 0.5f, 1.0f);
+    glm::mat4 nearPose = farPose;
+    nearPose[3].z = -0.5f;
+    glm::mat4 clippedPose(nearPose);
+    clippedPose[3].z = -2.0f;
+    const Skeleton skeleton({{1, "Far", std::nullopt, farPose}, {2, "Near", std::nullopt, nearPose},
+        {3, "Clipped", std::nullopt, clippedPose}});
+    std::vector<BoneWire> wires;
+    buildBoneWires(skeleton, {1, 2, 3}, wires);
+    const glm::mat4 projection(1.0f);
+    if (pickBone(wires, projection, {500, 225}, {800, 600}, 8) != 2 ||
+        pickBone(wires, projection, {250, 112.5f}, {400, 300}, 8) != 2 ||
+        pickBone(wires, projection, {-1, 225}, {800, 600}, 8) ||
+        pickBone(wires, projection, {500, 375}, {800, 600}, 8))
+    {
+        throw std::runtime_error("Bone projection, viewport bounds or overlap depth is incorrect");
+    }
+}
 }
 
 int main(int argc, char** argv)
@@ -121,6 +144,7 @@ int main(int argc, char** argv)
         }
         checkAnimation(document);
         checkSkinning(document);
+        checkBonePicking();
         try
         {
             importGlb(path.parent_path() / "missing.glb");

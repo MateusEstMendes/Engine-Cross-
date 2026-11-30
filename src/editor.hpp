@@ -43,4 +43,5 @@ private:
     std::string droppedPath_;
     std::string importDiagnostic_;
     bool showOpenDialog_ = false;
+    bool documentLayoutCreated_ = false;
 };

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "skinning.hpp"
+#include "bone_overlay.hpp"
 
 #include <glad/gl.h>
 #include <glm/mat4x4.hpp>
@@ -21,6 +22,11 @@ public:
     AnimationPlayer* animation();
     double updateGeometry();
     void setSkinningPath(SkinningPath path);
+    bool isBone(SkeletonNodeId node) const;
+    std::optional<SkeletonNodeId> selectedBone() const;
+    void selectBone(std::optional<SkeletonNodeId> bone);
+    void updateBoneWires();
+    const std::vector<BoneWire>& boneWires() const;
     void draw(const glm::mat4& view, int pixelWidth, int pixelHeight) const;
 
 private:
