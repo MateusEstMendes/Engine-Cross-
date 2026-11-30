@@ -281,6 +281,112 @@ void Editor::resetPoseGizmo()
     }
 }
 
+void Editor::drawPoseToolsMenu(Scene& scene)
+{
+    auto& tools = *scene.poseTools();
+    if (ImGui::BeginMenuBar())
+    {
+        if (ImGui::BeginMenu("Utilitários", !scene.poseHistory()->active()))
+        {
+            if (ImGui::MenuItem("Reset Pose")) tools.reset();
+            if (ImGui::MenuItem("Copiar Pose")) tools.copy();
+            if (ImGui::MenuItem("Colar Pose", nullptr, false, tools.canPaste())) tools.paste();
+            if (ImGui::BeginMenu("Espelhar", !tools.pairs().empty()))
+            {
+                if (ImGui::MenuItem("L para R")) tools.mirror(MirrorDirection::LeftToRight);
+                if (ImGui::MenuItem("R para L")) tools.mirror(MirrorDirection::RightToLeft);
+                if (ImGui::MenuItem("Trocar lados")) tools.mirror(MirrorDirection::Swap);
+                ImGui::EndMenu();
+            }
+            if (ImGui::MenuItem("Pares de espelhamento"))
+            {
+                showMirrorPairs_ = true;
+                ImGui::SetWindowFocus("Pares de espelhamento");
+            }
+            ImGui::EndMenu();
+        }
+        ImGui::EndMenuBar();
+    }
+}
+
+void Editor::drawMirrorPairs(Scene& scene)
+{
+    if (!showMirrorPairs_)
+    {
+        return;
+    }
+    ImGui::SetNextWindowSize(ImVec2(390, 340), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Pares de espelhamento", &showMirrorPairs_))
+    {
+        auto& tools = *scene.poseTools();
+        const auto& nodes = scene.document()->skeleton.nodes();
+        std::unordered_map<SkeletonNodeId, std::string> labels;
+        std::vector<SkeletonNodeId> bones;
+        for (const auto& node : nodes)
+        {
+            labels.emplace(node.id, node.name + " (ID " + std::to_string(node.id) + ")");
+            if (scene.isBone(node.id))
+            {
+                bones.push_back(node.id);
+            }
+        }
+        const auto drawChoice = [&](const char* label, std::optional<SkeletonNodeId>& selected) {
+            if (ImGui::BeginCombo(label, selected ? labels.at(*selected).c_str() : "Selecione um osso"))
+            {
+                for (const auto id : bones)
+                {
+                    ImGui::PushID(static_cast<int>(id));
+                    if (ImGui::Selectable(labels.at(id).c_str(), selected == id)) selected = id;
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+        };
+        ImGui::BeginDisabled(scene.poseHistory()->active());
+        drawChoice("Esquerda (L)", mirrorLeft_);
+        drawChoice("Direita (R)", mirrorRight_);
+        ImGui::BeginDisabled(!mirrorLeft_ || !mirrorRight_);
+        if (ImGui::Button("Registrar par"))
+        {
+            mirrorPairRejected_ = !tools.addPair({*mirrorLeft_, *mirrorRight_});
+        }
+        ImGui::EndDisabled();
+        if (mirrorPairRejected_)
+        {
+            ImGui::TextWrapped("Escolha dois ossos distintos, livres e com bases de repouso invertíveis.");
+        }
+        const auto drawPair = [&](MirrorPair pair, const char* action) {
+            ImGui::PushID(static_cast<int>(pair.left));
+            const bool clicked = ImGui::SmallButton(action);
+            ImGui::SameLine();
+            ImGui::TextWrapped("%s / %s", labels.at(pair.left).c_str(), labels.at(pair.right).c_str());
+            ImGui::PopID();
+            return clicked;
+        };
+        ImGui::SeparatorText("Pares registrados");
+        std::optional<MirrorPair> removed;
+        for (const auto pair : tools.pairs())
+        {
+            if (drawPair(pair, "Remover")) removed = pair;
+        }
+        if (removed)
+        {
+            tools.removePair(*removed);
+            mirrorPairRejected_ = false;
+        }
+        ImGui::SeparatorText("Sugestões por nome");
+        for (const auto pair : tools.suggestPairs(bones))
+        {
+            if (drawPair(pair, "Confirmar"))
+            {
+                mirrorPairRejected_ = !tools.addPair(pair);
+            }
+        }
+        ImGui::EndDisabled();
+    }
+    ImGui::End();
+}
+
 void Editor::drawPoseControls(Scene& scene)
 {
     auto* history = scene.poseHistory();
@@ -293,6 +399,13 @@ void Editor::drawPoseControls(Scene& scene)
             ImGui::ClearActiveID();
         }
         poseDragItem_ = 0;
+        if (poseDragDocument_ != scene.documentRevision())
+        {
+            showMirrorPairs_ = false;
+            mirrorLeft_.reset();
+            mirrorRight_.reset();
+            mirrorPairRejected_ = false;
+        }
         poseDragDocument_ = scene.documentRevision();
     }
     if (!history)
@@ -331,8 +444,9 @@ void Editor::drawPoseControls(Scene& scene)
     }
 
     bool dragItemVisible = false;
-    if (ImGui::Begin("Pose"))
+    if (ImGui::Begin("Pose", nullptr, ImGuiWindowFlags_MenuBar))
     {
+        drawPoseToolsMenu(scene);
         ImGui::BeginDisabled(!history->canUndo());
         if (ImGui::Button("Desfazer"))
         {
@@ -424,6 +538,7 @@ void Editor::drawPoseControls(Scene& scene)
         ImGui::EndDisabled();
     }
     ImGui::End();
+    drawMirrorPairs(scene);
     if (poseDragItem_ != 0 && (!dragItemVisible || io.AppFocusLost))
     {
         cancelPoseDrag(*history);

@@ -84,6 +84,7 @@ add_library(engine_cross_document STATIC
     src/glb_import.cpp
     src/native_rig.cpp
     src/pose_history.cpp
+    src/pose_tools.cpp
     src/skinning.cpp
     src/two_bone_ik.cpp
 )
@@ -118,6 +119,9 @@ if(BUILD_TESTING)
     add_executable(two_bone_ik_tests tests/two_bone_ik_tests.cpp)
     target_link_libraries(two_bone_ik_tests PRIVATE engine_cross_document)
     add_test(NAME two_bone_ik COMMAND two_bone_ik_tests)
+    add_executable(pose_tools_tests tests/pose_tools_tests.cpp)
+    target_link_libraries(pose_tools_tests PRIVATE engine_cross_document)
+    add_test(NAME pose_tools COMMAND pose_tools_tests)
     add_executable(editor_integration tests/editor_integration.cpp)
     target_link_libraries(editor_integration PRIVATE engine_cross_editor)
     add_test(NAME editor_integration COMMAND editor_integration

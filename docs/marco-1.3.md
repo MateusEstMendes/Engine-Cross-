@@ -35,6 +35,12 @@ A referência para pegar e arrastar membros é o [Ragdoll para Blender](https://
 
 O solver mede os segmentos na pose atual ao iniciar cada gesto. A decomposição TRS com Gram–Schmidt elimina o cisalhamento da raiz e da articulação locais e conserva suas escalas. Sob escala não uniforme, o solver pode ajustar a magnitude dos deslocamentos locais da articulação e da extremidade para manter o alvo e os comprimentos no espaço do rig. Segmentos de comprimento zero e bases singulares ficam indisponíveis para arraste.
 
+### Usar a entrega 1.3.4
+
+No painel **Pose**, abra **Utilitários** para usar **Reset Pose**, **Copiar Pose**, **Colar Pose** ou **Espelhar**. A cópia guarda a pose inteira em memória enquanto o documento está aberto. Reset, colagem e espelhamento usam uma ação de histórico por comando que altera a pose.
+
+Em **Pares de espelhamento**, registre os IDs escolhendo os ossos esquerdo e direito, ou confirme uma sugestão por nome. São reconhecidos prefixos e sufixos como `L_`, `Right-` e `.R`. Os pares ficam em memória no documento aberto. Escolha **L → R**, **R → L** ou **Trocar lados**. A operação reflete o movimento relativo ao repouso no plano `YZ` do rig. Ossos sem par mantêm sua pose local e acompanham eventuais mudanças nos pais.
+
 ## Escopo técnico proposto
 
 - `W` e `E` oferecem os modos **Local** e **Global**. Para `R`, usar escala por eixo em **Local** e escala uniforme em **Global**. O `SCALE` padrão do ImGuizmo 1.10 opera em eixos locais. Escalar por eixo global um osso rotacionado pode introduzir cisalhamento na transformação local. [ImGuizmo 1.10](https://github.com/CedricGuillemet/ImGuizmo/blob/1.10/src/ImGuizmo.cpp)

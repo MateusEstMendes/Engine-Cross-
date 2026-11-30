@@ -2,7 +2,7 @@
 
 #include "skinning.hpp"
 #include "bone_overlay.hpp"
-#include "pose_history.hpp"
+#include "pose_tools.hpp"
 
 #include <glad/gl.h>
 #include <glm/mat4x4.hpp>
@@ -25,6 +25,7 @@ public:
     AnimationPlayer* animation();
     void setPoseMode(bool enabled);
     PoseHistory* poseHistory();
+    PoseTools* poseTools();
     const std::vector<TwoBoneChain>& ikChains() const;
     bool configureIkChain(const TwoBoneChain& chain);
     void removeIkChain(SkeletonNodeId end);

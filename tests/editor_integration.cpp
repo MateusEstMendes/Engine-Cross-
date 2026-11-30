@@ -534,6 +534,44 @@ void checkIkLegAndGlb(Editor& editor, SDL_Window* window, Scene& scene, ImGuiWin
     releaseIkMouse(editor, window, scene);
 }
 
+void clickPoseCommand(Editor& editor, SDL_Window* window, Scene& scene, int row)
+{
+    auto* panel = ImGui::FindWindowByName("Pose");
+    require(panel != nullptr, "Pose utilities panel unavailable");
+    const auto bar = panel->MenuBarRect();
+    click(editor, window, scene, {bar.Min.x + 40.0f, (bar.Min.y + bar.Max.y) * 0.5f});
+    const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+    require(!popups.empty() && popups.back().Window, "Pose utilities menu did not open");
+    const auto origin = popups.back().Window->DC.CursorStartPos;
+    click(editor, window, scene, {origin.x + 38.0f,
+        origin.y + row * ImGui::GetTextLineHeightWithSpacing() + 0.5f * ImGui::GetTextLineHeight()});
+}
+
+void checkPoseUtilities(Editor& editor, SDL_Window* window, Scene& scene, const char* path)
+{
+    const auto chain = scene.ikChains().front();
+    const auto& skeleton = scene.document()->skeleton;
+    const auto posed = chainPose(skeleton, chain);
+    clickPoseCommand(editor, window, scene, 1);
+    require(scene.poseTools()->canPaste(), "Copy Pose menu item did not capture a snapshot");
+    clickPoseCommand(editor, window, scene, 0);
+    require(skeleton.poseGlobal(chain.end) == skeleton.restGlobal(chain.end), "Reset Pose menu item did not restore rest");
+    clickPoseCommand(editor, window, scene, 2);
+    require(chainPose(skeleton, chain) == posed, "Paste Pose menu item did not restore the pose");
+    pressKey(editor, window, scene, ImGuiKey_Z, true);
+    require(skeleton.poseGlobal(chain.end) == skeleton.restGlobal(chain.end), "Undo did not reverse the whole paste");
+    pressKey(editor, window, scene, ImGuiKey_Y, true);
+    require(chainPose(skeleton, chain) == posed, "Redo did not restore the whole paste");
+
+    scene.setPoseMode(false);
+    scene.setPoseMode(true);
+    require(scene.poseTools()->canPaste(), "Clipboard was lost when changing editor modes in the same rig");
+    drop(editor, window, path);
+    drawFrame(editor, window, scene);
+    scene.setPoseMode(true);
+    require(!scene.poseTools()->canPaste(), "Clipboard crossed documents");
+}
+
 void checkEditor(Editor& editor, SDL_Window* window, Scene& scene, const char* path, const char* invalid)
 {
     drop(editor, window, path);
@@ -608,6 +646,7 @@ void checkEditor(Editor& editor, SDL_Window* window, Scene& scene, const char* p
     checkFkGizmos(editor, window, scene, *viewport);
     checkIkArm(editor, window, scene, *viewport);
     checkIkLegAndGlb(editor, window, scene, *viewport, path);
+    checkPoseUtilities(editor, window, scene, path);
 }
 
 void checkOverlay(Scene& scene)

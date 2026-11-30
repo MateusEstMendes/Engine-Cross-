@@ -203,7 +203,8 @@ struct Scene::DocumentResources
 
     explicit DocumentResources(RigDocument source)
         : document(std::move(source)), buffers(document.meshes.size()), palettes(document.skins.size()),
-          animation(document.skeleton, document.clips), poseHistory(document.skeleton)
+          animation(document.skeleton, document.clips), poseHistory(document.skeleton),
+          poseTools(document.skeleton, poseHistory)
     {
         if (document.native)
         {
@@ -259,6 +260,7 @@ struct Scene::DocumentResources
     std::vector<SkinPalette> palettes;
     AnimationPlayer animation;
     PoseHistory poseHistory;
+    PoseTools poseTools;
     std::optional<std::uint64_t> poseClipRevision;
     bool poseMode = false;
     std::optional<std::uint64_t> uploadedRevision;
@@ -348,6 +350,11 @@ void Scene::setPoseMode(bool enabled)
 PoseHistory* Scene::poseHistory()
 {
     return document_ && document_->poseMode ? &document_->poseHistory : nullptr;
+}
+
+PoseTools* Scene::poseTools()
+{
+    return document_ && document_->poseMode ? &document_->poseTools : nullptr;
 }
 
 const std::vector<TwoBoneChain>& Scene::ikChains() const

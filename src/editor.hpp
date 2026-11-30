@@ -40,6 +40,8 @@ private:
     enum class PoseTool { Select, Move, Rotate, Scale };
 
     void drawPoseControls(Scene& scene);
+    void drawPoseToolsMenu(Scene& scene);
+    void drawMirrorPairs(Scene& scene);
     void cancelPoseDrag(PoseHistory& history);
     void resetPoseGizmo();
     void drawHierarchy(Scene& scene);
@@ -64,6 +66,10 @@ private:
     std::uint64_t poseDragDocument_ = 0;
     PoseTool poseTool_ = PoseTool::Select;
     bool globalPoseAxes_ = false;
+    bool showMirrorPairs_ = false;
+    std::optional<SkeletonNodeId> mirrorLeft_;
+    std::optional<SkeletonNodeId> mirrorRight_;
+    bool mirrorPairRejected_ = false;
     std::optional<SkeletonNodeId> gizmoBone_;
     unsigned int gizmoMouseId_ = 0;
     glm::mat4 gizmoScaleStartWorld_{1.0f};
