@@ -68,5 +68,5 @@ target_link_libraries(imguizmo PUBLIC imgui)
 add_library(glad STATIC third_party/glad/src/gl.c)
 target_include_directories(glad PUBLIC third_party/glad/include)
 
-add_executable(EngineCross src/main.cpp)
+add_executable(EngineCross src/main.cpp src/scene.cpp)
 target_link_libraries(EngineCross PRIVATE SDL3::SDL3 glm::glm imguizmo glad)

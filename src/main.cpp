@@ -1,4 +1,4 @@
-#include <glad/gl.h>
+#include "scene.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -59,10 +59,18 @@ bool initializeOpenGl()
         return false;
     }
 
+    GLint depthBits = 0;
+    glGetIntegerv(GL_DEPTH_BITS, &depthBits);
+    if (depthBits < 16)
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Buffer de profundidade insuficiente: %d bits", depthBits);
+        return false;
+    }
+
     return true;
 }
 
-int runFrameLoop(SDL_Window* window, Clock::time_point startupTime)
+int runFrameLoop(SDL_Window* window, const Scene& scene, Clock::time_point startupTime)
 {
     const SDL_WindowID windowId = SDL_GetWindowID(window);
     bool waitForEvents = false;
@@ -106,9 +114,7 @@ int runFrameLoop(SDL_Window* window, Clock::time_point startupTime)
         }
 
         // Desenho.
-        glViewport(0, 0, pixelWidth, pixelHeight);
-        glClearColor(0.10f, 0.12f, 0.15f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
+        scene.draw(pixelWidth, pixelHeight);
 
         // Apresentação.
         if (!SDL_GL_SwapWindow(window))
@@ -129,7 +135,7 @@ int runFrameLoop(SDL_Window* window, Clock::time_point startupTime)
 int main(int, char**)
 {
     const auto startupTime = Clock::now();
-    // A ordem de declaração libera o contexto, a janela e então a SDL.
+    // A ordem de declaração libera a cena, o contexto, a janela e então a SDL.
     const SdlSession sdl;
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
@@ -138,7 +144,8 @@ int main(int, char**)
 
     if (!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2) ||
         !SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1) ||
-        !SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1))
+        !SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1) ||
+        !SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 16))
     {
         return reportSdlError("SDL_GL_SetAttribute");
     }
@@ -160,5 +167,11 @@ int main(int, char**)
         return 1;
     }
 
-    return runFrameLoop(window.get(), startupTime);
+    Scene scene;
+    if (!scene.initialize())
+    {
+        return 1;
+    }
+
+    return runFrameLoop(window.get(), scene, startupTime);
 }

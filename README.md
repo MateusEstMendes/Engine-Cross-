@@ -19,6 +19,7 @@ cmake --build --preset mingw-release
 ```
 
 Cada preset gera `EngineCross.exe` e `SDL3.dll` no mesmo diretório `bin`.
-O executável abre uma janela OpenGL redimensionável e registra no terminal
-o renderizador, as versões de OpenGL e GLSL, o suporte às extensões de
-framebuffer e o tempo até o primeiro frame apresentado.
+O executável abre uma janela OpenGL redimensionável. A câmera fixa enquadra
+um grid no plano XZ e um cubo iluminado. O terminal registra o renderizador,
+as versões de OpenGL e GLSL, o suporte às extensões de framebuffer e o tempo
+até o primeiro frame apresentado.
