@@ -4,9 +4,9 @@
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
-#include <glm/gtc/matrix_inverse.hpp>
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <stdexcept>
 #include <utility>
@@ -24,11 +24,12 @@ constexpr char vertexShaderSource[] = R"(#version 120
 attribute vec3 aPosition;
 attribute vec3 aNormal;
 uniform mat4 uViewProjection;
+uniform mat3 uNormalTransform;
 varying vec3 vNormal;
 
 void main()
 {
-    vNormal = aNormal;
+    vNormal = uNormalTransform * aNormal;
     gl_Position = uViewProjection * vec4(aPosition, 1.0);
 }
 )";
@@ -40,7 +41,7 @@ varying vec3 vNormal;
 void main()
 {
     vec3 towardLight = normalize(vec3(-0.5, 0.9, 0.6));
-    float diffuse = max(dot(normalize(vNormal), towardLight), 0.0);
+    float diffuse = max(dot(vNormal / max(length(vNormal), 0.000001), towardLight), 0.0);
     gl_FragColor = vec4(uSurfaceColor * (0.28 + 0.72 * diffuse), 1.0);
 }
 )";
@@ -54,46 +55,6 @@ void bindVertices(GLuint buffer)
         reinterpret_cast<const void*>(offsetof(Vertex, position)));
     glVertexAttribPointer(normalAttribute, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
         reinterpret_cast<const void*>(offsetof(Vertex, normal)));
-}
-
-std::vector<Vertex> restVertices(const RigDocument& document, const RigMesh& mesh)
-{
-    auto vertices = mesh.vertices;
-    if (!mesh.skin)
-    {
-        const auto& transform = document.skeleton.restGlobal(mesh.node);
-        const auto normals = glm::inverseTranspose(glm::mat3(transform));
-        for (auto& vertex : vertices)
-        {
-            vertex.position = glm::vec3(transform * glm::vec4(vertex.position, 1.0f));
-            vertex.normal = normals * vertex.normal;
-        }
-        return vertices;
-    }
-
-    // A matriz global do osso leva o vértice diretamente ao espaço da cena.
-    std::vector<glm::mat4> palette;
-    for (const auto& joint : document.skins[*mesh.skin])
-    {
-        palette.push_back(document.skeleton.restGlobal(joint.node) * joint.inverseBind);
-    }
-    for (std::size_t index = 0; index < vertices.size(); ++index)
-    {
-        glm::mat4 transform(0.0f);
-        const auto& influence = mesh.influences[index];
-        for (std::size_t slot = 0; slot < influence.weights.size(); ++slot)
-        {
-            transform += palette[influence.joints[slot]] * influence.weights[slot];
-        }
-        auto& vertex = vertices[index];
-        vertex.position = glm::vec3(transform * glm::vec4(vertex.position, 1.0f));
-        const glm::mat3 linear(transform);
-        if (glm::determinant(linear) != 0.0f)
-        {
-            vertex.normal = glm::inverseTranspose(linear) * vertex.normal;
-        }
-    }
-    return vertices;
 }
 
 struct SceneMesh
@@ -237,10 +198,12 @@ struct Scene::DocumentResources
     {
         GLuint vertices = 0;
         GLuint indices = 0;
+        std::vector<Vertex> deformed;
     };
 
     explicit DocumentResources(RigDocument source)
-        : document(std::move(source)), buffers(document.meshes.size()), animation(document.skeleton, document.clips)
+        : document(std::move(source)), buffers(document.meshes.size()), palettes(document.skins.size()),
+          animation(document.skeleton, document.clips)
     {
     }
 
@@ -254,9 +217,28 @@ struct Scene::DocumentResources
         }
     }
 
+    void deform(SkinningPath path)
+    {
+        for (std::size_t index = 0; index < palettes.size(); ++index)
+        {
+            buildSkinPalette(document.skeleton, document.skins[index], palettes[index]);
+        }
+        for (std::size_t index = 0; index < buffers.size(); ++index)
+        {
+            const auto& mesh = document.meshes[index];
+            if (mesh.skin)
+            {
+                skinVertices(mesh, palettes[*mesh.skin], buffers[index].deformed, path);
+            }
+        }
+        uploadedRevision = animation.revision();
+    }
+
     RigDocument document;
     std::vector<MeshBuffers> buffers;
+    std::vector<SkinPalette> palettes;
     AnimationPlayer animation;
+    std::optional<std::uint64_t> uploadedRevision;
 };
 
 Scene::Scene() = default;
@@ -296,18 +278,51 @@ AnimationPlayer* Scene::animation()
     return document_ && !document_->document.clips.empty() ? &document_->animation : nullptr;
 }
 
+void Scene::setSkinningPath(SkinningPath path)
+{
+    skinningPath_ = path;
+    if (document_)
+    {
+        document_->uploadedRevision.reset();
+    }
+}
+
+double Scene::updateGeometry()
+{
+    if (!document_ || document_->palettes.empty() || document_->uploadedRevision == document_->animation.revision())
+    {
+        return 0.0;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    document_->deform(skinningPath_);
+    const auto end = std::chrono::steady_clock::now();
+    // A deformação e o upload terminam antes do desenho da viewport.
+    for (const auto& mesh : document_->buffers)
+    {
+        if (!mesh.deformed.empty())
+        {
+            glBindBuffer(GL_ARRAY_BUFFER, mesh.vertices);
+            glBufferSubData(GL_ARRAY_BUFFER, 0, mesh.deformed.size() * sizeof(Vertex), mesh.deformed.data());
+        }
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    return std::chrono::duration<double, std::milli>(end - start).count();
+}
+
 void Scene::replaceDocument(RigDocument document)
 {
     auto candidate = std::make_unique<DocumentResources>(std::move(document));
+    candidate->deform(skinningPath_);
     for (std::size_t index = 0; index < candidate->buffers.size(); ++index)
     {
         auto& buffers = candidate->buffers[index];
         const auto& mesh = candidate->document.meshes[index];
-        const auto vertices = restVertices(candidate->document, mesh);
+        const auto& vertices = mesh.skin ? buffers.deformed : mesh.vertices;
         glGenBuffers(1, &buffers.vertices);
         glGenBuffers(1, &buffers.indices);
         glBindBuffer(GL_ARRAY_BUFFER, buffers.vertices);
-        glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Vertex), vertices.data(), GL_STATIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Vertex), vertices.data(),
+            mesh.skin ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers.indices);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.indices.size() * sizeof(std::uint32_t),
             mesh.indices.data(), GL_STATIC_DRAW);
@@ -330,7 +345,8 @@ bool Scene::initialize()
     }
     viewProjectionLocation_ = glGetUniformLocation(program_, "uViewProjection");
     surfaceColorLocation_ = glGetUniformLocation(program_, "uSurfaceColor");
-    if (viewProjectionLocation_ < 0 || surfaceColorLocation_ < 0)
+    normalTransformLocation_ = glGetUniformLocation(program_, "uNormalTransform");
+    if (viewProjectionLocation_ < 0 || surfaceColorLocation_ < 0 || normalTransformLocation_ < 0)
     {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Uniforms da cena indisponíveis");
         return false;
@@ -373,6 +389,8 @@ void Scene::draw(const glm::mat4& view, int pixelWidth, int pixelHeight) const
 
     glUseProgram(program_);
     glUniformMatrix4fv(viewProjectionLocation_, 1, GL_FALSE, glm::value_ptr(viewProjection));
+    const glm::mat3 identityNormal(1.0f);
+    glUniformMatrix3fv(normalTransformLocation_, 1, GL_FALSE, glm::value_ptr(identityNormal));
     glEnableVertexAttribArray(positionAttribute);
     glEnableVertexAttribArray(normalAttribute);
     bindVertices(vertexBuffer_);
@@ -393,6 +411,12 @@ void Scene::draw(const glm::mat4& view, int pixelWidth, int pixelHeight) const
         {
             const auto& buffers = document_->buffers[index];
             const auto& mesh = document_->document.meshes[index];
+            // Peças rígidas conservam o VBO local e seguem o nó por uma matriz de modelo.
+            const glm::mat4 model = mesh.skin ? glm::mat4(1.0f) : document_->document.skeleton.poseGlobal(mesh.node);
+            const glm::mat4 meshProjection = viewProjection * model;
+            const glm::mat3 normals = mesh.skin ? identityNormal : normalTransform(model);
+            glUniformMatrix4fv(viewProjectionLocation_, 1, GL_FALSE, glm::value_ptr(meshProjection));
+            glUniformMatrix3fv(normalTransformLocation_, 1, GL_FALSE, glm::value_ptr(normals));
             bindVertices(buffers.vertices);
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers.indices);
             glUniform3fv(surfaceColorLocation_, 1, glm::value_ptr(mesh.color));

@@ -201,6 +201,7 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
     ImGuizmo::BeginFrame();
     // A pose é amostrada antes de desenhar a viewport.
     drawAnimationControls(scene, deltaSeconds);
+    scene.updateGeometry();
 
     ImGui::SetNextWindowDockID(dockspace, ImGuiCond_FirstUseEver);
     ImDrawList* viewportDrawList = nullptr;

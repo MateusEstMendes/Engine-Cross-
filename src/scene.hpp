@@ -1,6 +1,6 @@
 #pragma once
 
-#include "rig_document.hpp"
+#include "skinning.hpp"
 
 #include <glad/gl.h>
 #include <glm/mat4x4.hpp>
@@ -19,6 +19,8 @@ public:
     bool openGlb(const std::string& path, std::string& diagnostic);
     const RigDocument* document() const;
     AnimationPlayer* animation();
+    double updateGeometry();
+    void setSkinningPath(SkinningPath path);
     void draw(const glm::mat4& view, int pixelWidth, int pixelHeight) const;
 
 private:
@@ -29,5 +31,7 @@ private:
     GLuint vertexBuffer_ = 0;
     GLuint indexBuffer_ = 0;
     GLint viewProjectionLocation_ = -1;
+    GLint normalTransformLocation_ = -1;
     GLint surfaceColorLocation_ = -1;
+    SkinningPath skinningPath_ = SkinningPath::Sse2;
 };

@@ -1,4 +1,7 @@
 #include "rig_document.hpp"
+#include "skinning.hpp"
+
+#include <glm/geometric.hpp>
 
 #include <cmath>
 #include <iostream>
@@ -52,6 +55,39 @@ void checkAnimation(RigDocument& document)
         throw std::runtime_error("Non-looping clip did not pause at the end");
     }
 }
+
+void checkSkinning(RigDocument& document)
+{
+    auto& skeleton = document.skeleton;
+    AnimationPlayer player(skeleton, document.clips);
+    player.seek(1.0f);
+    SkinPalette palette;
+    buildSkinPalette(skeleton, document.skins[0], palette);
+    const auto& mesh = document.meshes[0];
+    std::vector<RigVertex> scalar;
+    std::vector<RigVertex> simd;
+    skinVertices(mesh, palette, scalar, SkinningPath::Scalar);
+    skinVertices(mesh, palette, simd, SkinningPath::Sse2);
+    for (std::size_t index = 0; index < mesh.vertices.size(); ++index)
+    {
+        expectNear(glm::length(scalar[index].position - simd[index].position), 0.0f);
+        expectNear(glm::length(scalar[index].normal - simd[index].normal), 0.0f);
+    }
+    expectNear(simd.front().position.y, 0.8f);
+    constexpr float angle = 1.1f;
+    expectNear(simd.back().position.x, 1.5f + 1.5f * std::cos(angle));
+    expectNear(simd.back().position.y, 0.8f + 1.5f * std::sin(angle));
+    expectNear(simd.back().normal.x, -std::sin(angle));
+    const float middleX = mesh.vertices[25].position.x;
+    const float handWeight = middleX - 1.0f;
+    expectNear(simd[25].position.y, 0.8f + handWeight * (middleX - 1.5f) * std::sin(angle));
+
+    const auto& hand = skeleton.poseGlobal(3);
+    const glm::vec3 hilt(hand * glm::vec4(0, 0, 0, 1));
+    const glm::vec3 tip(hand * glm::vec4(1, 0, 0, 1));
+    expectNear(glm::length(tip - hilt), 1.0f);
+    expectNear(tip.y, 0.8f + std::sin(angle));
+}
 }
 
 int main(int argc, char** argv)
@@ -84,6 +120,7 @@ int main(int argc, char** argv)
             throw std::runtime_error("Incorrect rest pose or inverse bind");
         }
         checkAnimation(document);
+        checkSkinning(document);
         try
         {
             importGlb(path.parent_path() / "missing.glb");

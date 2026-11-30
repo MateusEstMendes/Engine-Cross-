@@ -78,7 +78,7 @@ add_library(engine_cross_skeleton STATIC src/skeleton.cpp)
 target_include_directories(engine_cross_skeleton PUBLIC src)
 target_link_libraries(engine_cross_skeleton PUBLIC glm::glm)
 
-add_library(engine_cross_document STATIC src/animation.cpp src/glb_import.cpp)
+add_library(engine_cross_document STATIC src/animation.cpp src/glb_import.cpp src/skinning.cpp)
 target_include_directories(engine_cross_document PRIVATE "${cgltf_SOURCE_DIR}")
 target_link_libraries(engine_cross_document PUBLIC engine_cross_skeleton)
 
