@@ -91,8 +91,14 @@ const glm::mat4& Skeleton::poseGlobal(SkeletonNodeId id) const
 
 void Skeleton::setPoseLocal(SkeletonNodeId id, const glm::mat4& transform)
 {
-    poseLocals_[nodeIndices_.at(id)] = transform;
+    auto& local = poseLocals_[nodeIndices_.at(id)];
+    if (local == transform)
+    {
+        return;
+    }
+    local = transform;
     poseGlobalsDirty_ = true;
+    ++poseRevision_;
 }
 
 void Skeleton::resetPose()
@@ -103,4 +109,5 @@ void Skeleton::resetPose()
         poseGlobals_[index] = restGlobals_[index];
     }
     poseGlobalsDirty_ = false;
+    ++poseRevision_;
 }

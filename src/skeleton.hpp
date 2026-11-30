@@ -31,6 +31,7 @@ public:
     const glm::mat4& poseGlobal(SkeletonNodeId id) const;
     void setPoseLocal(SkeletonNodeId id, const glm::mat4& transform);
     void resetPose();
+    std::uint64_t poseRevision() const { return poseRevision_; }
 
 private:
     std::vector<SkeletonNode> nodes_;
@@ -41,4 +42,5 @@ private:
     std::vector<glm::mat4> poseLocals_;
     mutable std::vector<glm::mat4> poseGlobals_;
     mutable bool poseGlobalsDirty_ = false;
+    std::uint64_t poseRevision_ = 0;
 };

@@ -84,12 +84,18 @@ void AnimationPlayer::select(std::size_t clip)
     selected_ = clip;
     playing_ = false;
     skeleton_.resetPose();
+    resetOnNextSample_ = false;
     seek(0.0f);
 }
 
 void AnimationPlayer::seek(float seconds)
 {
     const auto& clip = clips_.at(selected_);
+    if (resetOnNextSample_)
+    {
+        skeleton_.resetPose();
+        resetOnNextSample_ = false;
+    }
     time_ = std::clamp(seconds, 0.0f, clip.duration);
     applyPose(skeleton_, clip, time_);
     ++revision_;

@@ -2,6 +2,7 @@
 
 #include "skinning.hpp"
 #include "bone_overlay.hpp"
+#include "pose_history.hpp"
 
 #include <glad/gl.h>
 #include <glm/mat4x4.hpp>
@@ -22,6 +23,8 @@ public:
     std::uint64_t documentRevision() const { return documentRevision_; }
     const RigDocument* document() const;
     AnimationPlayer* animation();
+    void setPoseMode(bool enabled);
+    PoseHistory* poseHistory();
     double updateGeometry();
     void setSkinningPath(SkinningPath path);
     bool isBone(SkeletonNodeId node) const;

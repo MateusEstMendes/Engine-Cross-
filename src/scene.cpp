@@ -202,7 +202,7 @@ struct Scene::DocumentResources
 
     explicit DocumentResources(RigDocument source)
         : document(std::move(source)), buffers(document.meshes.size()), palettes(document.skins.size()),
-          animation(document.skeleton, document.clips)
+          animation(document.skeleton, document.clips), poseHistory(document.skeleton)
     {
         if (document.native)
         {
@@ -244,13 +244,16 @@ struct Scene::DocumentResources
                 skinVertices(mesh, palettes[*mesh.skin], buffers[index].deformed, path);
             }
         }
-        uploadedRevision = animation.revision();
+        uploadedRevision = document.skeleton.poseRevision();
     }
 
     RigDocument document;
     std::vector<MeshBuffers> buffers;
     std::vector<SkinPalette> palettes;
     AnimationPlayer animation;
+    PoseHistory poseHistory;
+    std::optional<std::uint64_t> poseClipRevision;
+    bool poseMode = false;
     std::optional<std::uint64_t> uploadedRevision;
     std::unordered_set<SkeletonNodeId> boneIds;
     std::vector<BoneWire> boneWires;
@@ -307,7 +310,37 @@ const RigDocument* Scene::document() const
 
 AnimationPlayer* Scene::animation()
 {
-    return document_ && !document_->document.clips.empty() ? &document_->animation : nullptr;
+    return document_ && !document_->poseMode && !document_->document.clips.empty()
+        ? &document_->animation : nullptr;
+}
+
+void Scene::setPoseMode(bool enabled)
+{
+    if (!document_ || enabled == document_->poseMode)
+    {
+        return;
+    }
+    if (enabled)
+    {
+        const auto revision = document_->animation.revision();
+        if (document_->poseClipRevision != revision)
+        {
+            document_->poseHistory.clear();
+            document_->poseClipRevision = revision;
+        }
+        document_->animation.pause();
+    }
+    else
+    {
+        document_->poseHistory.cancel();
+        document_->animation.resetOnNextSample();
+    }
+    document_->poseMode = enabled;
+}
+
+PoseHistory* Scene::poseHistory()
+{
+    return document_ && document_->poseMode ? &document_->poseHistory : nullptr;
 }
 
 bool Scene::isBone(SkeletonNodeId node) const
@@ -353,7 +386,8 @@ void Scene::setSkinningPath(SkinningPath path)
 
 double Scene::updateGeometry()
 {
-    if (!document_ || document_->palettes.empty() || document_->uploadedRevision == document_->animation.revision())
+    if (!document_ || document_->palettes.empty() ||
+        document_->uploadedRevision == document_->document.skeleton.poseRevision())
     {
         return 0.0;
     }

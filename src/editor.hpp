@@ -9,6 +9,7 @@
 #include <string>
 
 union SDL_Event;
+class PoseHistory;
 
 struct EditorFrame
 {
@@ -34,6 +35,9 @@ public:
     EditorFrame draw(Scene& scene, int pixelWidth, int pixelHeight, float deltaSeconds);
 
 private:
+    void drawPoseControls(Scene& scene);
+    void cancelPoseDrag(PoseHistory& history);
+
     SDL_Window* window_ = nullptr;
     ViewportTarget viewportTarget_;
     FlyCamera camera_;
@@ -47,4 +51,6 @@ private:
     std::string importDiagnostic_;
     bool showOpenDialog_ = false;
     bool documentLayoutCreated_ = false;
+    unsigned int poseDragItem_ = 0;
+    std::uint64_t poseDragDocument_ = 0;
 };

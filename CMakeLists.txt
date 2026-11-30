@@ -83,6 +83,7 @@ add_library(engine_cross_document STATIC
     src/bone_overlay.cpp
     src/glb_import.cpp
     src/native_rig.cpp
+    src/pose_history.cpp
     src/skinning.cpp
 )
 target_include_directories(engine_cross_document PRIVATE "${cgltf_SOURCE_DIR}")

@@ -25,6 +25,7 @@ void dockDocumentPanels(ImGuiID dockspace)
         ImGui::DockBuilderDockWindow("Hierarquia", hierarchy);
         ImGui::DockBuilderDockWindow("Animação", inspector);
         ImGui::DockBuilderDockWindow("Rig nativo", inspector);
+        ImGui::DockBuilderDockWindow("Pose", inspector);
         ImGui::DockBuilderFinish(dockspace);
     }
 }
@@ -240,6 +241,119 @@ void Editor::beginFrame()
     ImGui::NewFrame();
 }
 
+void Editor::cancelPoseDrag(PoseHistory& history)
+{
+    history.cancel();
+    if (poseDragItem_ != 0 && ImGui::GetActiveID() == poseDragItem_)
+    {
+        ImGui::ClearActiveID();
+    }
+    poseDragItem_ = 0;
+}
+
+void Editor::drawPoseControls(Scene& scene)
+{
+    auto* history = scene.poseHistory();
+    if (poseDragDocument_ != scene.documentRevision() || !history)
+    {
+        if (poseDragItem_ != 0 && ImGui::GetActiveID() == poseDragItem_)
+        {
+            ImGui::ClearActiveID();
+        }
+        poseDragItem_ = 0;
+        poseDragDocument_ = scene.documentRevision();
+    }
+    if (!history)
+    {
+        return;
+    }
+
+    const auto& io = ImGui::GetIO();
+    if (history->active() && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+    {
+        cancelPoseDrag(*history);
+    }
+    if (!io.WantTextInput && !camera_.isCaptured() && !ImGui::GetTopMostPopupModal())
+    {
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal))
+        {
+            history->undo();
+        }
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, ImGuiInputFlags_RouteGlobal))
+        {
+            history->redo();
+        }
+    }
+
+    bool dragItemVisible = false;
+    if (ImGui::Begin("Pose"))
+    {
+        ImGui::BeginDisabled(!history->canUndo());
+        if (ImGui::Button("Desfazer"))
+        {
+            history->undo();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!history->canRedo());
+        if (ImGui::Button("Refazer"))
+        {
+            history->redo();
+        }
+        ImGui::EndDisabled();
+
+        if (const auto bone = scene.selectedBone())
+        {
+            auto local = scene.document()->skeleton.poseLocal(*bone);
+            ImGui::PushID(static_cast<int>(*bone));
+            ImGui::TextUnformatted("Translação local");
+            const char* axes[] = {"X", "Y", "Z"};
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const bool changed = ImGui::DragFloat(axes[axis], &local[3][axis], 0.01f, 0.0f, 0.0f,
+                    "%.3f", ImGuiSliderFlags_NoInput);
+                const ImGuiID item = ImGui::GetItemID();
+                if (ImGui::IsItemActivated() && history->begin())
+                {
+                    poseDragItem_ = item;
+                }
+                if (poseDragItem_ != item)
+                {
+                    continue;
+                }
+                dragItemVisible = true;
+                if (changed)
+                {
+                    history->preview(*bone, local);
+                }
+                if (ImGui::IsItemDeactivated())
+                {
+                    // Só a soltura do botão confirma o arraste.
+                    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !io.AppFocusLost)
+                    {
+                        history->commit();
+                        poseDragItem_ = 0;
+                    }
+                    else
+                    {
+                        cancelPoseDrag(*history);
+                    }
+                }
+            }
+            ImGui::PopID();
+        }
+        else
+        {
+            ImGui::TextUnformatted("Selecione um osso na hierarquia ou na viewport.");
+        }
+    }
+    ImGui::End();
+    if (poseDragItem_ != 0 && (!dragItemVisible || io.AppFocusLost))
+    {
+        cancelPoseDrag(*history);
+    }
+}
+
 EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float deltaSeconds)
 {
     if (!droppedPath_.empty())
@@ -271,6 +385,15 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
                 showOpenDialog_ = !importDiagnostic_.empty();
             }
             ImGui::EndMenu();
+        }
+        const bool posing = scene.poseHistory() != nullptr;
+        if (ImGui::MenuItem("Modo Pose", nullptr, posing, scene.document() != nullptr))
+        {
+            scene.setPoseMode(!posing);
+            if (!posing)
+            {
+                ImGui::SetWindowFocus("Pose");
+            }
         }
         ImGui::EndMainMenuBar();
     }
@@ -308,11 +431,15 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
         documentLayoutCreated_ = true;
     }
     ImGuizmo::BeginFrame();
-    // A pose é amostrada antes de desenhar a viewport.
     drawAnimationControls(scene, deltaSeconds);
-    const double skinningMs = scene.updateGeometry();
     drawHierarchy(scene);
-    nativeEditor_.draw(scene);
+    if (!scene.poseHistory())
+    {
+        nativeEditor_.draw(scene);
+    }
+    drawPoseControls(scene);
+    // Aplica a pose do frame antes de atualizar a malha, a seleção e a renderização.
+    const double skinningMs = scene.updateGeometry();
     scene.updateBoneWires();
 
     ImGui::SetNextWindowDockID(dockspace, ImGuiCond_FirstUseEver);

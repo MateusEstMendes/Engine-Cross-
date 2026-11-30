@@ -94,6 +94,88 @@ ImVec2 bonePosition(const Scene& scene, const ImGuiWindow& viewport, const Edito
         viewport.DC.CursorStartPos.y + (0.5f - clip.y / clip.w * 0.5f) * frame.viewportHeight / scale.y};
 }
 
+void pressKey(Editor& editor, SDL_Window* window, Scene& scene, ImGuiKey key, bool control = false)
+{
+    auto& io = ImGui::GetIO();
+    if (control)
+    {
+        io.AddKeyEvent(ImGuiMod_Ctrl, true);
+    }
+    io.AddKeyEvent(key, true);
+    drawFrame(editor, window, scene);
+    io.AddKeyEvent(key, false);
+    if (control)
+    {
+        io.AddKeyEvent(ImGuiMod_Ctrl, false);
+    }
+    drawFrame(editor, window, scene);
+}
+
+void checkPoseDrag(Editor& editor, SDL_Window* window, Scene& scene)
+{
+    auto* player = scene.animation();
+    const auto bone = scene.document()->skins.front().back().node;
+    const auto& skeleton = scene.document()->skeleton;
+    const auto before = skeleton.poseLocal(bone);
+    const auto rest = skeleton.restGlobal(bone);
+    const float time = player->time();
+    scene.selectBone(bone);
+    scene.setPoseMode(true);
+    auto* history = scene.poseHistory();
+    require(history && !player->playing() && player->time() == time && skeleton.poseLocal(bone) == before,
+        "Pose Mode did not keep the displayed clip sample");
+    drawFrame(editor, window, scene);
+    auto* panel = ImGui::FindWindowByName("Pose");
+    require(panel != nullptr, "Pose panel was not created");
+    ImGui::DockContextProcessUndockWindow(ImGui::GetCurrentContext(), panel);
+    ImGui::SetWindowPos(panel, {24.0f, 52.0f});
+    ImGui::SetWindowSize(panel, {320.0f, 210.0f});
+    drawFrame(editor, window, scene);
+    const auto origin = panel->DC.CursorStartPos;
+    const float x = origin.x + 30.0f;
+    const float y = origin.y + ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing()
+        + ImGui::GetFrameHeight() * 0.5f;
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent(x, y);
+    drawFrame(editor, window, scene);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    drawFrame(editor, window, scene);
+    require(history->active() && !history->canUndo(), "Mouse down did not start one pose gesture");
+    io.AddMousePosEvent(x + 30.0f, y);
+    drawFrame(editor, window, scene);
+    const auto beforePreview = render(scene, FlyCamera{}.viewMatrix());
+    io.AddMousePosEvent(x + 65.0f, y);
+    const auto previewFrame = drawFrame(editor, window, scene);
+    const auto afterPreview = render(scene, FlyCamera{}.viewMatrix());
+    const auto after = skeleton.poseLocal(bone);
+    require(after != before && previewFrame.skinningMs > 0.0 && changedChannels(beforePreview, afterPreview) > 100,
+        "A pose preview did not update the GLB geometry in the same frame");
+    require(!history->canUndo() && skeleton.restGlobal(bone) == rest, "Preview changed history or rest pose");
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    drawFrame(editor, window, scene);
+    require(history->canUndo() && !history->active(), "Release did not commit the pose gesture");
+    pressKey(editor, window, scene, ImGuiKey_Z, true);
+    require(skeleton.poseLocal(bone) == before && !history->canUndo(), "Ctrl+Z did not undo the whole drag");
+    pressKey(editor, window, scene, ImGuiKey_Y, true);
+    require(skeleton.poseLocal(bone) == after, "Ctrl+Y did not redo the drag");
+
+    io.AddMousePosEvent(x, y);
+    drawFrame(editor, window, scene);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    drawFrame(editor, window, scene);
+    io.AddMousePosEvent(x + 40.0f, y);
+    drawFrame(editor, window, scene);
+    require(skeleton.poseLocal(bone) != after, "Second drag did not preview a change");
+    pressKey(editor, window, scene, ImGuiKey_Escape);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    drawFrame(editor, window, scene);
+    require(skeleton.poseLocal(bone) == after && !history->active(), "Escape did not restore the pose");
+    pressKey(editor, window, scene, ImGuiKey_Z, true);
+    require(skeleton.poseLocal(bone) == before && !history->canUndo(), "Cancelled drag entered the history");
+    pressKey(editor, window, scene, ImGuiKey_Y, true);
+    scene.setPoseMode(false);
+}
+
 void checkEditor(Editor& editor, SDL_Window* window, Scene& scene, const char* path, const char* invalid)
 {
     drop(editor, window, path);
@@ -110,6 +192,7 @@ void checkEditor(Editor& editor, SDL_Window* window, Scene& scene, const char* p
     scene.updateGeometry();
     const auto poseBent = render(scene, FlyCamera{}.viewMatrix());
     require(changedChannels(poseStart, poseBent) > 100, "Animated GLB did not deform in the framebuffer");
+    checkPoseDrag(editor, window, scene);
 
     GLint importedBuffer = 0;
     glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &importedBuffer);
@@ -147,6 +230,23 @@ void checkEditor(Editor& editor, SDL_Window* window, Scene& scene, const char* p
     require(!frame.docked && frame.viewportWidth != floatingWidth, "Floating viewport did not resize");
     click(editor, window, scene, bonePosition(scene, *viewport, frame, 2));
     require(scene.selectedBone() == 2, "Resized floating viewport did not select the hand");
+
+    require(!scene.poseHistory(), "New document started in Pose Mode");
+    scene.setPoseMode(true);
+    auto* history = scene.poseHistory();
+    require(history && !history->canUndo() && !history->canRedo(), "Pose history crossed documents");
+    const auto& skeleton = scene.document()->skeleton;
+    const auto attachment = scene.document()->meshes.back().node;
+    const auto swordBefore = skeleton.poseGlobal(attachment);
+    const auto wiresBefore = scene.boneWires();
+    auto hand = skeleton.poseLocal(2);
+    hand[3].y += 0.5f;
+    require(history->begin() && history->preview(2, hand), "Native hand pose preview failed");
+    drawFrame(editor, window, scene);
+    require(skeleton.poseGlobal(attachment) != swordBefore && scene.boneWires().back().points != wiresBefore.back().points,
+        "Native sword or bone overlay did not follow the hand");
+    history->cancel();
+    require(skeleton.poseGlobal(attachment) == swordBefore, "Native attachment did not return on cancel");
 }
 
 void checkOverlay(Scene& scene)

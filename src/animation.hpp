@@ -49,6 +49,7 @@ public:
     void update(float deltaSeconds);
     void play();
     void pause();
+    void resetOnNextSample() { resetOnNextSample_ = true; }
 
     std::size_t selected() const { return selected_; }
     float time() const { return time_; }
@@ -62,5 +63,6 @@ private:
     std::size_t selected_ = 0;
     float time_ = 0.0f;
     bool playing_ = false;
+    bool resetOnNextSample_ = false;
     std::uint64_t revision_ = 0;
 };
