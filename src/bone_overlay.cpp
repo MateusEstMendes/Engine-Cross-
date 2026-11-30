@@ -62,8 +62,13 @@ glm::vec2 toPixels(const glm::vec3& ndc, const glm::vec2& sizePixels)
 
 glm::mat4 sceneViewProjection(const glm::mat4& view, int pixelWidth, int pixelHeight)
 {
+    return sceneProjection(pixelWidth, pixelHeight) * view;
+}
+
+glm::mat4 sceneProjection(int pixelWidth, int pixelHeight)
+{
     const float aspect = static_cast<float>(pixelWidth) / static_cast<float>(pixelHeight);
-    return glm::perspective(glm::radians(45.0f), aspect, 0.1f, 50.0f) * view;
+    return glm::perspective(glm::radians(45.0f), aspect, 0.1f, 50.0f);
 }
 
 void buildBoneWires(const Skeleton& skeleton, const std::unordered_set<SkeletonNodeId>& ids,

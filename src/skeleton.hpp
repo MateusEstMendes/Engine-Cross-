@@ -26,6 +26,7 @@ public:
     explicit Skeleton(std::vector<SkeletonNode> nodes);
 
     const std::vector<SkeletonNode>& nodes() const;
+    std::optional<SkeletonNodeId> parent(SkeletonNodeId id) const;
     const glm::mat4& restGlobal(SkeletonNodeId id) const;
     const glm::mat4& poseLocal(SkeletonNodeId id) const;
     const glm::mat4& poseGlobal(SkeletonNodeId id) const;

@@ -21,6 +21,7 @@ inline constexpr std::array<std::array<std::size_t, 2>, 12> boneEdges{{
 }};
 
 glm::mat4 sceneViewProjection(const glm::mat4& view, int pixelWidth, int pixelHeight);
+glm::mat4 sceneProjection(int pixelWidth, int pixelHeight);
 void buildBoneWires(const Skeleton& skeleton, const std::unordered_set<SkeletonNodeId>& ids,
     std::vector<BoneWire>& wires);
 std::optional<SkeletonNodeId> pickBone(const std::vector<BoneWire>& wires, const glm::mat4& viewProjection,

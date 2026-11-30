@@ -62,6 +62,11 @@ const std::vector<SkeletonNode>& Skeleton::nodes() const
     return nodes_;
 }
 
+std::optional<SkeletonNodeId> Skeleton::parent(SkeletonNodeId id) const
+{
+    return nodes_[nodeIndices_.at(id)].parent;
+}
+
 const glm::mat4& Skeleton::restGlobal(SkeletonNodeId id) const
 {
     return restGlobals_[nodeIndices_.at(id)];

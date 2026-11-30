@@ -7,6 +7,7 @@
 #include <backends/imgui_impl_opengl2.h>
 #include <backends/imgui_impl_sdl3.h>
 #include <ImGuizmo.h>
+#include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -244,6 +245,7 @@ void Editor::beginFrame()
 void Editor::cancelPoseDrag(PoseHistory& history)
 {
     history.cancel();
+    resetPoseGizmo();
     if (poseDragItem_ != 0 && ImGui::GetActiveID() == poseDragItem_)
     {
         ImGui::ClearActiveID();
@@ -251,11 +253,26 @@ void Editor::cancelPoseDrag(PoseHistory& history)
     poseDragItem_ = 0;
 }
 
+void Editor::resetPoseGizmo()
+{
+    if (gizmoBone_)
+    {
+        ImGuizmo::Enable(false);
+        gizmoBone_.reset();
+        if (ImGui::GetActiveID() == gizmoMouseId_)
+        {
+            ImGui::ClearActiveID();
+        }
+        gizmoMouseId_ = 0;
+    }
+}
+
 void Editor::drawPoseControls(Scene& scene)
 {
     auto* history = scene.poseHistory();
     if (poseDragDocument_ != scene.documentRevision() || !history)
     {
+        resetPoseGizmo();
         if (poseDragItem_ != 0 && ImGui::GetActiveID() == poseDragItem_)
         {
             ImGui::ClearActiveID();
@@ -282,6 +299,18 @@ void Editor::drawPoseControls(Scene& scene)
         if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, ImGuiInputFlags_RouteGlobal))
         {
             history->redo();
+        }
+        if (!history->active() && !rightButtonDown_ && !ImGui::IsAnyItemActive() &&
+            !io.KeyCtrl && !io.KeyAlt && !io.KeySuper && !io.KeyShift)
+        {
+            constexpr ImGuiKey keys[] = {ImGuiKey_Q, ImGuiKey_W, ImGuiKey_E, ImGuiKey_R};
+            for (int index = 0; index < 4; ++index)
+            {
+                if (ImGui::IsKeyPressed(keys[index], false))
+                {
+                    poseTool_ = static_cast<PoseTool>(index);
+                }
+            }
         }
     }
 
@@ -346,12 +375,142 @@ void Editor::drawPoseControls(Scene& scene)
         {
             ImGui::TextUnformatted("Selecione um osso na hierarquia ou na viewport.");
         }
+        ImGui::BeginDisabled(history->active());
+        const char* tools[] = {"Q Selecionar", "W Mover", "E Rotacionar", "R Escalar"};
+        for (int index = 0; index < 4; ++index)
+        {
+            const auto tool = static_cast<PoseTool>(index);
+            if (ImGui::RadioButton(tools[index], poseTool_ == tool))
+            {
+                poseTool_ = tool;
+            }
+        }
+        if (poseTool_ != PoseTool::Select && ImGui::RadioButton("Local", !globalPoseAxes_))
+        {
+            globalPoseAxes_ = false;
+        }
+        if (poseTool_ != PoseTool::Select)
+        {
+            ImGui::SameLine();
+            if (ImGui::RadioButton(poseTool_ == PoseTool::Scale ? "Global (uniforme)" : "Global", globalPoseAxes_))
+            {
+                globalPoseAxes_ = true;
+            }
+        }
+        ImGui::EndDisabled();
     }
     ImGui::End();
     if (poseDragItem_ != 0 && (!dragItemVisible || io.AppFocusLost))
     {
         cancelPoseDrag(*history);
     }
+}
+
+bool Editor::drawPoseGizmo(Scene& scene, const glm::mat4& view, const glm::mat4& projection,
+    const ImVec2& origin, const ImVec2& size, bool imageHovered)
+{
+    auto* history = scene.poseHistory();
+    if (!history)
+    {
+        return false;
+    }
+    const auto bone = scene.selectedBone();
+    const auto& io = ImGui::GetIO();
+    // O botão direito pertence à câmera, inclusive durante um gesto de pose.
+    const bool cameraOwnsMouse = rightButtonDown_ || camera_.isCaptured();
+    if (gizmoBone_ && (gizmoBone_ != bone || cameraOwnsMouse || io.AppFocusLost ||
+        ImGui::GetTopMostPopupModal()))
+    {
+        cancelPoseDrag(*history);
+    }
+    if (!bone || poseTool_ == PoseTool::Select)
+    {
+        return false;
+    }
+
+    const auto& skeleton = scene.document()->skeleton;
+    const auto& world = skeleton.poseGlobal(*bone);
+    const float determinant = glm::determinant(glm::mat3(world));
+    // Evita a inversão de uma base singular e o recorte interno do ImGuizmo atrás da câmera.
+    if (!std::isfinite(determinant) || determinant == 0.0f || (projection * view * world[3]).z < 0.001f)
+    {
+        if (gizmoBone_)
+        {
+            cancelPoseDrag(*history);
+        }
+        return false;
+    }
+
+    const bool scaling = poseTool_ == PoseTool::Scale;
+    const bool uniform = scaling && globalPoseAxes_;
+    const auto operation = scaling ? ImGuizmo::SCALE :
+        (poseTool_ == PoseTool::Move ? ImGuizmo::TRANSLATE : ImGuizmo::ROTATE);
+    const auto mode = globalPoseAxes_ ? ImGuizmo::WORLD : ImGuizmo::LOCAL;
+    const bool canStart = imageHovered && !cameraOwnsMouse && !history->active();
+    const bool wasDragging = gizmoBone_.has_value();
+    auto editedWorld = scaling && wasDragging ? gizmoScaleStartWorld_ : world;
+    glm::mat4 scaleDelta{1.0f};
+    ImGuizmo::SetDrawlist();
+    // A projeção usa pixels do framebuffer, mas ImGuizmo recebe o retângulo em unidades do ImGui.
+    ImGuizmo::SetRect(origin.x, origin.y, size.x, size.y);
+    ImGuizmo::SetAxisMask(uniform, uniform, uniform);
+    ImGuizmo::Enable(wasDragging || canStart);
+    const bool changed = ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection),
+        operation, mode, glm::value_ptr(editedWorld), scaling ? glm::value_ptr(scaleDelta) : nullptr);
+    if (!wasDragging && ImGuizmo::IsUsing() && history->begin())
+    {
+        gizmoBone_ = bone;
+        if (scaling)
+        {
+            gizmoScaleStartWorld_ = world;
+            gizmoScaleStartLocal_ = skeleton.poseLocal(*bone);
+        }
+        // Mantém o arraste no gizmo para que o ImGui não mova a janela flutuante.
+        gizmoMouseId_ = ImGui::GetID("##PoseGizmo");
+        ImGui::SetActiveID(gizmoMouseId_, ImGui::GetCurrentWindow());
+    }
+    if (gizmoBone_)
+    {
+        ImGui::KeepAliveID(gizmoMouseId_);
+    }
+    const bool consumedMouse = gizmoBone_.has_value() || (canStart && ImGuizmo::IsOver(operation));
+    if (gizmoBone_ && changed)
+    {
+        auto local = skeleton.poseLocal(*bone);
+        if (scaling)
+        {
+            // Aplica a razão nos eixos do osso e preserva a base local sob pais escalados.
+            local = gizmoScaleStartLocal_;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const int sourceAxis = uniform ? 0 : axis;
+                local[axis] *= scaleDelta[sourceAxis][sourceAxis];
+            }
+        }
+        else
+        {
+            const auto parent = skeleton.parent(*bone);
+            const auto editedLocal = parent ? glm::inverse(skeleton.poseGlobal(*parent)) * editedWorld : editedWorld;
+            if (poseTool_ == PoseTool::Move)
+            {
+                local[3] = editedLocal[3];
+            }
+            else
+            {
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    local[axis] = editedLocal[axis];
+                }
+            }
+        }
+        history->preview(*bone, local);
+    }
+    if (gizmoBone_ && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+    {
+        history->commit();
+        resetPoseGizmo();
+    }
+    return consumedMouse;
 }
 
 EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float deltaSeconds)
@@ -438,13 +597,13 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
         nativeEditor_.draw(scene);
     }
     drawPoseControls(scene);
-    // Aplica a pose do frame antes de atualizar a malha, a seleção e a renderização.
-    const double skinningMs = scene.updateGeometry();
-    scene.updateBoneWires();
 
     ImGui::SetNextWindowDockID(dockspace, ImGuiCond_FirstUseEver);
     ImDrawList* viewportDrawList = nullptr;
     EditorFrame frame;
+    glm::mat4 view{1.0f};
+    std::optional<glm::vec2> pickCursor;
+    float pickRadius = 0.0f;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     if (ImGui::Begin("Viewport", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
     {
@@ -460,7 +619,8 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
                 // A origem da textura OpenGL fica no canto inferior esquerdo.
                 ImGui::Image(ImTextureRef(static_cast<ImTextureID>(viewportTarget_.colorTexture())),
                     available, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
-                const bool sceneHovered = ImGui::IsItemHovered();
+                const bool sceneHovered = ImGui::IsItemHovered(
+                    gizmoBone_ ? ImGuiHoveredFlags_AllowWhenBlockedByActiveItem : ImGuiHoveredFlags_None);
                 // A fila do ImGui pode entregar o clique depois de o SDL já ter recebido a soltura.
                 if (sceneHovered && rightButtonDown_ && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
                 {
@@ -472,24 +632,24 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
                     camera_.adjustSpeed(wheelSteps);
                 }
                 camera_.update(deltaSeconds);
-                const auto view = camera_.viewMatrix();
-                // Só aceita cliques na imagem e fora da captura com o botão direito.
-                if (!scene.boneWires().empty() && sceneHovered && !rightButtonDown_ && !camera_.isCaptured() &&
-                    ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-                {
-                    const ImVec2 origin = ImGui::GetItemRectMin();
-                    const ImVec2 mouse = ImGui::GetIO().MousePos;
-                    const glm::vec2 pixels(textureWidth, textureHeight);
-                    const glm::vec2 ratio = pixels / glm::vec2(available.x, available.y);
-                    const glm::vec2 cursor = glm::vec2(mouse.x - origin.x, mouse.y - origin.y) * ratio;
-                    scene.selectBone(pickBone(scene.boneWires(), sceneViewProjection(view, textureWidth, textureHeight),
-                        cursor, pixels, 8.0f * std::max(ratio.x, ratio.y)));
-                }
-                viewportTarget_.draw(scene, view);
+                view = camera_.viewMatrix();
                 if (ImGui::IsItemVisible())
                 {
                     viewportDrawList = ImGui::GetWindowDrawList();
-                    frame = {textureWidth, textureHeight, ImGui::IsWindowDocked(), false, skinningMs};
+                    frame = {textureWidth, textureHeight, ImGui::IsWindowDocked()};
+                    const ImVec2 origin = ImGui::GetItemRectMin();
+                    const bool gizmoOwnsMouse = drawPoseGizmo(scene, view, sceneProjection(textureWidth, textureHeight),
+                        origin, available, sceneHovered);
+                    // O gizmo tem prioridade sobre a seleção por clique na imagem.
+                    if (!gizmoOwnsMouse && sceneHovered && !rightButtonDown_ && !camera_.isCaptured() &&
+                        ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+                    {
+                        const ImVec2 mouse = ImGui::GetIO().MousePos;
+                        const glm::vec2 pixels(textureWidth, textureHeight);
+                        const glm::vec2 ratio = pixels / glm::vec2(available.x, available.y);
+                        pickCursor = glm::vec2(mouse.x - origin.x, mouse.y - origin.y) * ratio;
+                        pickRadius = 8.0f * std::max(ratio.x, ratio.y);
+                    }
                 }
             }
             else
@@ -501,6 +661,24 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
     }
     ImGui::End();
     ImGui::PopStyleVar();
+
+    if (!viewportDrawList && gizmoBone_)
+    {
+        cancelPoseDrag(*scene.poseHistory());
+    }
+    // A prévia do gizmo entra no skinning, nos contornos e na renderização deste frame.
+    frame.skinningMs = scene.updateGeometry();
+    scene.updateBoneWires();
+    if (viewportDrawList)
+    {
+        if (pickCursor && !scene.boneWires().empty())
+        {
+            const glm::vec2 pixels(frame.viewportWidth, frame.viewportHeight);
+            scene.selectBone(pickBone(scene.boneWires(), sceneViewProjection(view, frame.viewportWidth,
+                frame.viewportHeight), *pickCursor, pixels, pickRadius));
+        }
+        viewportTarget_.draw(scene, view);
+    }
 
     ImGui::Render();
     glViewport(0, 0, pixelWidth, pixelHeight);

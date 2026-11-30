@@ -10,6 +10,7 @@
 
 union SDL_Event;
 class PoseHistory;
+struct ImVec2;
 
 struct EditorFrame
 {
@@ -35,8 +36,13 @@ public:
     EditorFrame draw(Scene& scene, int pixelWidth, int pixelHeight, float deltaSeconds);
 
 private:
+    enum class PoseTool { Select, Move, Rotate, Scale };
+
     void drawPoseControls(Scene& scene);
     void cancelPoseDrag(PoseHistory& history);
+    void resetPoseGizmo();
+    bool drawPoseGizmo(Scene& scene, const glm::mat4& view, const glm::mat4& projection,
+        const ImVec2& origin, const ImVec2& size, bool imageHovered);
 
     SDL_Window* window_ = nullptr;
     ViewportTarget viewportTarget_;
@@ -53,4 +59,10 @@ private:
     bool documentLayoutCreated_ = false;
     unsigned int poseDragItem_ = 0;
     std::uint64_t poseDragDocument_ = 0;
+    PoseTool poseTool_ = PoseTool::Select;
+    bool globalPoseAxes_ = false;
+    std::optional<SkeletonNodeId> gizmoBone_;
+    unsigned int gizmoMouseId_ = 0;
+    glm::mat4 gizmoScaleStartWorld_{1.0f};
+    glm::mat4 gizmoScaleStartLocal_{1.0f};
 };
