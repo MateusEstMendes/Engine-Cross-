@@ -204,6 +204,13 @@ struct Scene::DocumentResources
         : document(std::move(source)), buffers(document.meshes.size()), palettes(document.skins.size()),
           animation(document.skeleton, document.clips)
     {
+        if (document.native)
+        {
+            for (const auto& bone : document.native->bones)
+            {
+                boneIds.insert(bone.id);
+            }
+        }
         for (const auto& skin : document.skins)
         {
             for (const auto& joint : skin)
@@ -267,6 +274,22 @@ bool Scene::openGlb(const std::string& path, std::string& diagnostic)
     try
     {
         replaceDocument(importGlb(std::filesystem::u8path(path)));
+        diagnostic.clear();
+        return true;
+    }
+    catch (const std::exception& error)
+    {
+        diagnostic = error.what();
+        return false;
+    }
+}
+
+bool Scene::setNativeRig(NativeRig rig, std::optional<SkeletonNodeId> selection, std::string& diagnostic)
+{
+    try
+    {
+        replaceDocument(buildNativeDocument(std::move(rig)));
+        selectBone(selection);
         diagnostic.clear();
         return true;
     }
@@ -375,6 +398,7 @@ void Scene::replaceDocument(RigDocument document)
         }
     }
     document_ = std::move(candidate);
+    ++documentRevision_;
 }
 
 bool Scene::initialize()

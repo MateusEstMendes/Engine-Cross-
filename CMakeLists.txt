@@ -78,7 +78,13 @@ add_library(engine_cross_skeleton STATIC src/skeleton.cpp)
 target_include_directories(engine_cross_skeleton PUBLIC src)
 target_link_libraries(engine_cross_skeleton PUBLIC glm::glm)
 
-add_library(engine_cross_document STATIC src/animation.cpp src/bone_overlay.cpp src/glb_import.cpp src/skinning.cpp)
+add_library(engine_cross_document STATIC
+    src/animation.cpp
+    src/bone_overlay.cpp
+    src/glb_import.cpp
+    src/native_rig.cpp
+    src/skinning.cpp
+)
 target_include_directories(engine_cross_document PRIVATE "${cgltf_SOURCE_DIR}")
 target_link_libraries(engine_cross_document PUBLIC engine_cross_skeleton)
 
@@ -87,6 +93,7 @@ add_executable(EngineCross
     src/benchmark.cpp
     src/editor.cpp
     src/fly_camera.cpp
+    src/native_editor.cpp
     src/scene.cpp
     src/viewport_target.cpp
 )
@@ -101,4 +108,7 @@ if(BUILD_TESTING)
     add_executable(glb_tests tests/glb_tests.cpp)
     target_link_libraries(glb_tests PRIVATE engine_cross_document)
     add_test(NAME glb_import COMMAND glb_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/ribbon.glb")
+    add_executable(native_rig_tests tests/native_rig_tests.cpp)
+    target_link_libraries(native_rig_tests PRIVATE engine_cross_document)
+    add_test(NAME native_rig COMMAND native_rig_tests)
 endif()

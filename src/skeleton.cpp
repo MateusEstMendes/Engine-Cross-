@@ -13,7 +13,7 @@ Skeleton::Skeleton(std::vector<SkeletonNode> nodes)
         const SkeletonNode& node = nodes_[index];
         if (!nodeIndices_.emplace(node.id, index).second)
         {
-            throw std::invalid_argument("Duplicate skeleton node ID: " + std::to_string(node.id));
+            throw std::invalid_argument("ID de nó duplicado: " + std::to_string(node.id));
         }
         poseLocals_.push_back(node.restLocal);
     }
@@ -32,7 +32,7 @@ Skeleton::Skeleton(std::vector<SkeletonNode> nodes)
         const auto parent = nodeIndices_.find(*parentId);
         if (parent == nodeIndices_.end())
         {
-            throw std::invalid_argument("Unknown skeleton parent ID: " + std::to_string(*parentId));
+            throw std::invalid_argument("ID de nó pai inexistente: " + std::to_string(*parentId));
         }
         parentIndices_[index] = parent->second;
         children[parent->second].push_back(index);
@@ -52,7 +52,7 @@ Skeleton::Skeleton(std::vector<SkeletonNode> nodes)
     }
     if (evaluationOrder_.size() != nodes_.size())
     {
-        throw std::invalid_argument("Skeleton hierarchy contains a cycle");
+        throw std::invalid_argument("A hierarquia contém um ciclo.");
     }
     poseGlobals_ = restGlobals_;
 }

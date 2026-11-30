@@ -1,6 +1,7 @@
 #pragma once
 
 #include "animation.hpp"
+#include "native_rig.hpp"
 
 #include <glm/vec3.hpp>
 
@@ -43,6 +44,7 @@ struct RigDocument
     std::vector<std::vector<RigJoint>> skins;
     std::vector<RigMesh> meshes;
     std::vector<AnimationClip> clips;
+    std::optional<NativeRig> native;
 };
 
 RigDocument importGlb(const std::filesystem::path& path);

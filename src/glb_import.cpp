@@ -376,7 +376,7 @@ RigDocument importGlb(const std::filesystem::path& path)
     require(scene && data->scenes_count, "O GLB não contém cenas.");
     const auto active = sceneNodes(*scene);
     RigDocument document{path.filename().u8string(), Skeleton(readHierarchy(*data, active)), {}, {},
-        readAnimations(*data, active)};
+        readAnimations(*data, active), std::nullopt};
     document.skins.resize(data->skins_count);
     for (const cgltf_node* node : active)
     {

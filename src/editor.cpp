@@ -20,9 +20,10 @@ void dockDocumentPanels(ImGuiID dockspace)
     if (sidebar)
     {
         ImGuiID hierarchy = sidebar;
-        const ImGuiID animation = ImGui::DockBuilderSplitNode(hierarchy, ImGuiDir_Down, 0.40f, nullptr, &hierarchy);
+        const ImGuiID inspector = ImGui::DockBuilderSplitNode(hierarchy, ImGuiDir_Down, 0.64f, nullptr, &hierarchy);
         ImGui::DockBuilderDockWindow("Hierarquia", hierarchy);
-        ImGui::DockBuilderDockWindow("Animação", animation);
+        ImGui::DockBuilderDockWindow("Animação", inspector);
+        ImGui::DockBuilderDockWindow("Rig nativo", inspector);
         ImGui::DockBuilderFinish(dockspace);
     }
 }
@@ -256,6 +257,18 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
             {
                 showOpenDialog_ = true;
             }
+            if (ImGui::MenuItem("Novo rig vazio"))
+            {
+                scene.setNativeRig(NativeRig{}, std::nullopt, importDiagnostic_);
+                showOpenDialog_ = !importDiagnostic_.empty();
+            }
+            if (ImGui::MenuItem("Braço com espada"))
+            {
+                auto rig = armWithSword();
+                const auto arm = rig.bones.front().id;
+                scene.setNativeRig(std::move(rig), arm, importDiagnostic_);
+                showOpenDialog_ = !importDiagnostic_.empty();
+            }
             ImGui::EndMenu();
         }
         ImGui::EndMainMenuBar();
@@ -298,6 +311,7 @@ EditorFrame Editor::draw(Scene& scene, int pixelWidth, int pixelHeight, float de
     drawAnimationControls(scene, deltaSeconds);
     scene.updateGeometry();
     drawHierarchy(scene);
+    nativeEditor_.draw(scene);
     scene.updateBoneWires();
 
     ImGui::SetNextWindowDockID(dockspace, ImGuiCond_FirstUseEver);

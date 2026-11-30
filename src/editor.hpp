@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fly_camera.hpp"
+#include "native_editor.hpp"
 #include "viewport_target.hpp"
 
 #include <SDL3/SDL_video.h>
@@ -35,6 +36,7 @@ private:
     SDL_Window* window_ = nullptr;
     ViewportTarget viewportTarget_;
     FlyCamera camera_;
+    NativeEditor nativeEditor_;
     bool contextCreated_ = false;
     bool platformStarted_ = false;
     bool rendererStarted_ = false;

@@ -18,6 +18,8 @@ public:
 
     bool initialize();
     bool openGlb(const std::string& path, std::string& diagnostic);
+    bool setNativeRig(NativeRig rig, std::optional<SkeletonNodeId> selection, std::string& diagnostic);
+    std::uint64_t documentRevision() const { return documentRevision_; }
     const RigDocument* document() const;
     AnimationPlayer* animation();
     double updateGeometry();
@@ -32,6 +34,7 @@ public:
 private:
     struct DocumentResources;
     std::unique_ptr<DocumentResources> document_;
+    std::uint64_t documentRevision_ = 0;
     void replaceDocument(RigDocument document);
     GLuint program_ = 0;
     GLuint vertexBuffer_ = 0;
