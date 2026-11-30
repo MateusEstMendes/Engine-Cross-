@@ -22,15 +22,17 @@ public:
     glm::vec3 joint() const { return glm::vec3(jointWorld_[3]); }
     glm::vec3 end() const { return glm::vec3(endWorld_[3]); }
     glm::vec3 pole() const;
-    std::optional<std::array<glm::mat4, 2>> solve(const glm::vec3& target, const glm::vec3& pole) const;
+    std::optional<std::array<glm::mat4, 3>> solve(const glm::vec3& target, const glm::vec3& pole) const;
 
 private:
+    glm::mat4 parentWorld_{1.0f};
     glm::mat4 inverseParent_{1.0f};
     glm::mat4 rootWorld_;
     glm::mat4 jointWorld_;
     glm::mat4 endWorld_;
-    glm::vec4 rootLocalPosition_;
-    glm::vec4 jointLocalPosition_;
+    glm::mat4 rootLocal_;
+    glm::mat4 jointLocal_;
+    glm::mat4 endLocal_;
     glm::vec3 aim_;
     glm::vec3 bend_;
     double firstLength_;

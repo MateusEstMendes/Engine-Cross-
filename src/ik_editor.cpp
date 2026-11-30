@@ -181,6 +181,7 @@ void IkEditor::preview(Scene& scene) const
     {
         history.preview(drag_->chain.root, (*solution)[0]);
         history.preview(drag_->chain.joint, (*solution)[1]);
+        history.preview(drag_->chain.end, (*solution)[2]);
         history.previewIkPole(drag_->chain, drag_->pole);
     }
 }

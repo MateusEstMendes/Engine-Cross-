@@ -58,6 +58,81 @@ glm::mat4 swing(const glm::dvec3& before, const glm::dvec3& after, const glm::dv
         bendDirection(from, normal, perpendicular(from), directionTolerance);
     return glm::mat4(glm::rotate(glm::dmat4(1.0), std::atan2(sine, cosine), axis));
 }
+
+struct RotationScale
+{
+    glm::dmat3 rotation;
+    glm::dvec3 scale;
+};
+
+std::optional<RotationScale> decomposeBasis(const glm::mat4& local)
+{
+    const glm::dvec3 first(local[0]);
+    const glm::dvec3 second(local[1]);
+    const glm::dvec3 third(local[2]);
+    const double scaleX = glm::length(first);
+    if (!(scaleX > 0.0 && std::isfinite(scaleX)))
+    {
+        return std::nullopt;
+    }
+    // Gram–Schmidt separa rotação e escala. O terceiro eixo carrega o sinal da reflexão.
+    const auto x = first / scaleX;
+    const auto orthogonalSecond = second - x * glm::dot(x, second);
+    const double scaleY = glm::length(orthogonalSecond);
+    if (!(scaleY > 0.0 && std::isfinite(scaleY)))
+    {
+        return std::nullopt;
+    }
+    const auto y = orthogonalSecond / scaleY;
+    const auto z = glm::normalize(glm::cross(x, y));
+    const double scaleZ = glm::dot(z, third);
+    if (!std::isfinite(scaleZ) || scaleZ == 0.0)
+    {
+        return std::nullopt;
+    }
+    return RotationScale{glm::dmat3(x, y, z), glm::dvec3(scaleX, scaleY, scaleZ)};
+}
+
+struct AimedSegment
+{
+    glm::mat4 local;
+    glm::vec4 childOffset;
+};
+
+std::optional<AimedSegment> aimInParentSpace(const glm::mat4& originalLocal, const glm::mat4& desiredLocal,
+    const glm::vec4& childOffset, const glm::dvec3& segmentInParent)
+{
+    const auto source = decomposeBasis(originalLocal);
+    const auto desired = decomposeBasis(desiredLocal);
+    if (!source || !desired || !finite(segmentInParent))
+    {
+        return std::nullopt;
+    }
+    const auto scaledOffset = source->scale * glm::dvec3(childOffset);
+    const double offsetLength = glm::length(scaledOffset);
+    const double segmentLength = glm::length(segmentInParent);
+    if (!(offsetLength > 0.0 && segmentLength > 0.0 && std::isfinite(segmentLength)))
+    {
+        return std::nullopt;
+    }
+    // Corrige a mira após remover o cisalhamento, mantendo a escala local da pose inicial.
+    auto local = swing(desired->rotation * scaledOffset, segmentInParent, desired->rotation[1]) *
+        glm::mat4(glm::dmat4(desired->rotation));
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        local[axis] *= static_cast<float>(source->scale[axis]);
+    }
+    local[3] = originalLocal[3];
+    // Compensa só o comprimento do deslocamento local para preservar a medida no rig.
+    const double ratio = segmentLength / offsetLength;
+    const auto adjustedOffset = std::abs(ratio - 1.0) <= directionTolerance ? childOffset :
+        glm::vec4(glm::vec3(glm::dvec3(childOffset) * ratio), childOffset.w);
+    if (!invertible(local) || !finite(adjustedOffset))
+    {
+        return std::nullopt;
+    }
+    return AimedSegment{local, adjustedOffset};
+}
 }
 
 bool validTwoBoneChain(const Skeleton& skeleton, const TwoBoneChain& chain)
@@ -81,8 +156,9 @@ std::optional<TwoBoneGesture> TwoBoneGesture::fromPose(const Skeleton& skeleton,
     gesture.rootWorld_ = skeleton.poseGlobal(chain.root);
     gesture.jointWorld_ = skeleton.poseGlobal(chain.joint);
     gesture.endWorld_ = skeleton.poseGlobal(chain.end);
-    gesture.rootLocalPosition_ = skeleton.poseLocal(chain.root)[3];
-    gesture.jointLocalPosition_ = skeleton.poseLocal(chain.joint)[3];
+    gesture.rootLocal_ = skeleton.poseLocal(chain.root);
+    gesture.jointLocal_ = skeleton.poseLocal(chain.joint);
+    gesture.endLocal_ = skeleton.poseLocal(chain.end);
     auto parent = skeleton.parent(chain.root);
     if (parent)
     {
@@ -91,6 +167,7 @@ std::optional<TwoBoneGesture> TwoBoneGesture::fromPose(const Skeleton& skeleton,
         {
             return std::nullopt;
         }
+        gesture.parentWorld_ = world;
         gesture.inverseParent_ = glm::inverse(world);
     }
     if (!invertible(gesture.rootWorld_) || !invertible(gesture.jointWorld_))
@@ -129,7 +206,7 @@ glm::vec3 TwoBoneGesture::pole() const
     return root() + aim_ * along + bend_ * static_cast<float>(0.65 * (firstLength_ + secondLength_));
 }
 
-std::optional<std::array<glm::mat4, 2>> TwoBoneGesture::solve(const glm::vec3& target,
+std::optional<std::array<glm::mat4, 3>> TwoBoneGesture::solve(const glm::vec3& target,
     const glm::vec3& pole) const
 {
     if (!finite(target) || !finite(pole))
@@ -153,22 +230,24 @@ std::optional<std::array<glm::mat4, 2>> TwoBoneGesture::solve(const glm::vec3& t
     const auto first = aim * along + bend * height;
     const auto second = aim * distance - first;
     const auto normal = glm::cross(aim, bend);
-    auto rotatedRoot = swing(glm::dvec3(joint()) - root, first, normal) * rootWorld_;
-    auto rotatedJoint = swing(glm::dvec3(end()) - glm::dvec3(joint()), second, normal) * jointWorld_;
-    rotatedRoot[3] = rootWorld_[3];
-    rotatedJoint[3] = glm::vec4(root + first, 1.0);
-    auto rootLocal = inverseParent_ * rotatedRoot;
-    auto jointLocal = glm::inverse(rotatedRoot) * rotatedJoint;
-    // As rotações globais preservam a métrica mesmo sob um pai com escala.
-    // As translações locais mantêm os pivôs e a extremidade herda a pose.
-    rootLocal[3] = rootLocalPosition_;
-    jointLocal[3] = jointLocalPosition_;
-    for (int column = 0; column < 4; ++column)
+    const auto rotatedRoot = swing(glm::dvec3(joint()) - root, first, normal) * rootWorld_;
+    const auto rootSegment = aimInParentSpace(rootLocal_, inverseParent_ * rotatedRoot, jointLocal_[3],
+        glm::dmat3(inverseParent_) * first);
+    if (!rootSegment)
     {
-        if (!finite(rootLocal[column]) || !finite(jointLocal[column]))
-        {
-            return std::nullopt;
-        }
+        return std::nullopt;
     }
-    return std::array<glm::mat4, 2>{rootLocal, jointLocal};
+    const auto inverseRoot = glm::inverse(parentWorld_ * rootSegment->local);
+    const auto rotatedJoint = swing(glm::dvec3(end()) - glm::dvec3(joint()), second, normal) * jointWorld_;
+    const auto jointSegment = aimInParentSpace(jointLocal_, inverseRoot * rotatedJoint, endLocal_[3],
+        glm::dmat3(inverseRoot) * second);
+    if (!jointSegment)
+    {
+        return std::nullopt;
+    }
+    auto jointLocal = jointSegment->local;
+    jointLocal[3] = rootSegment->childOffset;
+    auto endLocal = endLocal_;
+    endLocal[3] = jointSegment->childOffset;
+    return std::array<glm::mat4, 3>{rootSegment->local, jointLocal, endLocal};
 }

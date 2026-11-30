@@ -470,6 +470,7 @@ void checkIkLegAndGlb(Editor& editor, SDL_Window* window, Scene& scene, ImGuiWin
     const auto shin = rig.addBone(thigh);
     const auto foot = rig.addBone(shin);
     rig.bone(thigh).local.translation = {0.0f, 2.0f, 0.0f};
+    rig.bone(thigh).local.scale = {1.25f, 0.95f, 1.1f};
     rig.bone(shin).local.translation = {0.1f, -0.85f, 0.0f};
     rig.bone(foot).local.translation = {-0.4f, -0.74f, 0.0f};
     std::string diagnostic;
@@ -489,6 +490,7 @@ void checkIkLegAndGlb(Editor& editor, SDL_Window* window, Scene& scene, ImGuiWin
     const auto footMoved = *TwoBoneGesture::fromPose(legSkeleton, leg);
     checkChainLengths(legBefore, footMoved);
     require(glm::length(legBefore.end() - footMoved.end()) > 0.1f, "Foot direct drag did not move the foot");
+    require(legSkeleton.poseLocal(foot)[3] != legPose[2][3], "IK did not apply compensation to the foot");
     frame = drawFrame(editor, window, scene);
     const auto poleBefore = scene.poseHistory()->ikPole(leg);
     require(poleBefore.has_value(), "IK did not keep the pole when the foot moved");

@@ -39,16 +39,35 @@ Skeleton makeSkeleton(float secondLength, const glm::mat4& parent = glm::mat4(1.
 }
 
 TwoBoneGesture verifySolution(Skeleton skeleton, const glm::vec3& goal, const glm::vec3& pole,
-    const glm::vec3& expected)
+    const glm::vec3& expected, bool compensatedOffsets = false)
 {
     const auto reference = TwoBoneGesture::fromPose(skeleton, chain);
     require(reference.has_value(), "Could not start an IK gesture");
     const auto solution = reference->solve(goal, pole);
     require(solution.has_value(), "IK returned no solution");
-    require((*solution)[0][3] == skeleton.poseLocal(chain.root)[3] &&
-        (*solution)[1][3] == skeleton.poseLocal(chain.joint)[3], "IK moved a local pivot");
+    require((*solution)[0][3] == skeleton.poseLocal(chain.root)[3], "IK moved the root pivot");
+    const std::array<SkeletonNodeId, 3> bones{chain.root, chain.joint, chain.end};
+    for (std::size_t index = 0; index < bones.size(); ++index)
+    {
+        const auto& original = skeleton.poseLocal(bones[index]);
+        const auto& local = (*solution)[index];
+        const auto offset = glm::vec3(local[3]);
+        const auto originalOffset = glm::vec3(original[3]);
+        require(compensatedOffsets ? near(glm::normalize(offset), glm::normalize(originalOffset)) :
+            local[3] == original[3], "IK changed the local pivot direction or compensated unnecessarily");
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const auto column = glm::vec3(local[axis]);
+            require(std::abs(glm::length(column) - glm::length(glm::vec3(original[axis]))) < 0.0001f &&
+                std::abs(glm::dot(column, glm::vec3(local[(axis + 1) % 3]))) < 0.0001f,
+                "IK changed local scale or introduced shear");
+        }
+        require(glm::determinant(glm::mat3(local)) * glm::determinant(glm::mat3(original)) > 0.0f,
+            "IK changed the handedness of the local basis");
+    }
     skeleton.setPoseLocal(chain.root, (*solution)[0]);
     skeleton.setPoseLocal(chain.joint, (*solution)[1]);
+    skeleton.setPoseLocal(chain.end, (*solution)[2]);
     const auto solved = TwoBoneGesture::fromPose(skeleton, chain);
     require(solved && near(solved->root(), reference->root()) && near(solved->end(), expected),
         "IK did not hold the root and solve the expected end position");
@@ -92,10 +111,11 @@ int main()
 
         const auto parent = glm::scale(glm::rotate(offset(2.0f), 0.3f, glm::vec3(0, 0, 1)),
             glm::vec3(2.0f, 0.7f, 1.4f));
-        const auto scaled = makeSkeleton(1.0f, parent);
+        auto scaled = makeSkeleton(1.0f, parent);
+        scaled.setPoseLocal(chain.joint, glm::scale(offset(1.0f), glm::vec3(-0.8f, 1.6f, 0.9f)));
         const auto scaledRoot = glm::vec3(scaled.poseGlobal(chain.root)[3]);
         const auto scaledTarget = scaledRoot + glm::vec3(1.4f, -0.6f, 0.7f);
-        verifySolution(scaled, scaledTarget, scaledRoot + glm::vec3(0, 0, 2), scaledTarget);
+        verifySolution(scaled, scaledTarget, scaledRoot + glm::vec3(0, 0, 2), scaledTarget, true);
 
         require(!validTwoBoneChain(equal, {10, 20, 42}) && !validTwoBoneChain(equal, {14, 20, 999}) &&
             !validTwoBoneChain(equal, {14, 14, 20}), "Invalid hierarchy was accepted");
