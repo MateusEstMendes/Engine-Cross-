@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-Posar rigs nativos e importados na viewport em FK ou IK. Selecionar ossos por clique ou pela hierarquia, manipular a pose com gizmos e poder copiar, espelhar, desfazer e refazer as edições.
+Posar rigs nativos e importados na viewport em FK ou IK. Selecionar ossos por clique ou pela hierarquia, manipular a pose com gizmos ou puxar a mão e o pé diretamente na viewport. Poder copiar, espelhar, desfazer e refazer as edições.
 
 A implementação parte do [Marco 1.2](marco-1.2.md). Gizmos, IK e utilitários editam a pose atual pelo mesmo histórico. Cada gesto ou comando corresponde a uma única ação de Undo.
 
@@ -12,9 +12,20 @@ A implementação parte do [Marco 1.2](marco-1.2.md). Gizmos, IK e utilitários 
 | --- | --- | --- |
 | **1.3.1 — Pose Mode e histórico** | Editar a pose atual preservando a pose de repouso. Ao entrar no modo a partir de um clipe, pausar na pose exibida. Fazer o skinning reagir a qualquer edição da pose. Adicionar `Ctrl+Z` para desfazer, `Ctrl+Y` para refazer e `Esc` para cancelar o gesto ativo. | Malha, ossos e acessórios acompanham a edição no mesmo frame. Um arraste gera uma ação ao soltar o mouse. Cancelar restaura a pose anterior. Trocar de documento limpa o histórico. |
 | **1.3.2 — Gizmos FK** | Reusar a seleção por clique e pela hierarquia. Ligar `Q` a **Selecionar**, `W` a **Mover**, `E` a **Rotacionar** e `R` a **Escalar**. Usar ImGuizmo no retângulo da imagem da viewport e converter o resultado para o espaço local do osso, relativo ao pai. | Selecionar pelas duas entradas e testar os eixos com um pai rotacionado. Conferir viewport flutuante, redimensionamento e escala de tela. O gizmo tem prioridade sobre a seleção por clique, e o botão direito continua reservado à câmera. |
-| **1.3.3 — IK analítico de dois ossos** | Configurar cadeias raiz → articulação → extremidade. Usar `W` para mover o alvo da mão ou do pé e o *pole target* do cotovelo ou joelho. Preservar o comprimento dos segmentos e manter a pose resolvida ao voltar para FK. | Testar o braço com espada e uma perna. A extremidade atinge alvos alcançáveis, chega ao limite para alvos fora do alcance e dobra na direção do *pole*. Testar extensão total, alvo coincidente com a raiz e *pole* alinhado. Desfazer um arraste restaura a cadeia inteira. |
+| **1.3.3 — IK analítico de dois ossos** | Configurar cadeias raiz → articulação → extremidade e alternar explicitamente entre FK e IK. Em IK, usar `W` para puxar a mão ou o pé diretamente na viewport ou mover o alvo por eixo. Mover o *pole target* separadamente para orientar a dobra. | Puxar a mão do braço com espada e o pé de uma perna, mantendo a raiz e os comprimentos. Configurar e testar uma cadeia em um `.glb`. Verificar alcance, casos degenerados, troca para FK e histórico da cadeia inteira. |
 | **1.3.4 — Utilitários de pose** | Adicionar **Reset Pose**, **Copiar Pose**, **Colar Pose** e **Espelhar** com as opções L → R, R → L ou troca dos lados. Copiar em memória dentro do mesmo rig. Registrar pares por ID, com sugestão por nomes e confirmação no editor. Espelhar em relação à pose de repouso no plano `YZ` do rig. | Testar pares com eixos locais diferentes, ossos sem par e duas trocas consecutivas. Cada comando altera todos os ossos envolvidos em uma única ação de Undo/Redo. |
 | **1.3.5 — Integração e aceite** | Executar os fluxos completos com um `.glb` e um rig nativo. Rodar os testes nos presets `mingw-debug` e `mingw-release` e medir o editor durante uma sessão de pose na Intel HD Graphics. | Posar um braço em FK, mover a mão em IK com a espada anexada, dobrar uma perna pelo *pole*, espelhar e desfazer/refazer cada operação. Registrar FPS médio e p95 do tempo de frame. |
+
+## Interação e aceite da 1.3.3
+
+1. **Configurar a cadeia.** Registrar os três ossos por ID e validar os vínculos de pai e filho. O preset **Braço com espada** já abre com ombro, cotovelo e mão configurados. No editor, escolher os três ossos pela hierarquia para configurar cadeias em rigs nativos ou importados.
+2. **Resolver a cadeia.** Manter a raiz parada e preservar os comprimentos dos dois segmentos. Usar a dobra da pose atual como referência ao iniciar o gesto. A extremidade acompanha o alvo dentro do alcance e para no limite quando o alvo fica fora dele. O *pole target* define a direção da dobra. Testar extensão total, alvo coincidente com a raiz e *pole* alinhado.
+3. **Manipular na viewport.** Em **Modo Pose → IK**, `W` permite arrastar uma extremidade configurada no plano da câmera ou mover seu alvo pelo gizmo de eixo. Exibir o *pole target* da cadeia selecionada e permitir seu arraste separado. O botão direito continua reservado à câmera. Ao voltar para FK, manter a pose resolvida.
+4. **Aplicar e verificar a pose.** Atualizar a cadeia inteira antes de desenhar a malha, os ossos e os acessórios. Cada soltura registra uma única ação. `Esc` restaura a pose anterior e `Ctrl+Z` e `Ctrl+Y` operam sobre a cadeia inteira. Rodar os testes em `mingw-debug` e `mingw-release`.
+
+O primeiro aceite na viewport é puxar a mão para perto do ombro e ver o cotovelo dobrar com a espada anexada. Ao puxar além do alcance, o braço para estendido. Um único `Ctrl+Z` restaura a pose de todo o braço. Repetir o fluxo na perna e em um `.glb` com uma cadeia configurada.
+
+A referência para pegar e arrastar membros é o [Ragdoll para Blender](https://github.com/ragdolldynamics/ragdoll-blender). Este marco implementa o gesto com IK analítico. Contatos, gravidade e articulação de corpo inteiro ficam para uma etapa própria.
 
 ## Escopo técnico proposto
 
